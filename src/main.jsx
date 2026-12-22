@@ -11,6 +11,6 @@ createRoot(document.getElementById('root')).render(
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/life-app/sw.js', { scope: '/life-app/' }).catch(() => {})
+    navigator.serviceWorker.register('/AlexLife/sw.js', { scope: '/AlexLife/' }).catch(() => {})
   })
 }

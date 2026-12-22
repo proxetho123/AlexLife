@@ -47,7 +47,7 @@ function AuthScreen() {
   return (
     <main className="auth-shell">
       <form className="auth-card" onSubmit={submit}>
-        <div className="brand auth-brand"><span className="brand-mark">P</span><span>Pulse</span></div>
+        <div className="brand auth-brand"><span className="brand-mark">A</span><span>AlexLife</span></div>
         <div>
           <p className="eyebrow">Personal workspace</p>
           <h1>{mode === 'login' ? 'Welcome back' : 'Create account'}</h1>
@@ -159,7 +159,7 @@ export default function App() {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="brand"><span className="brand-mark">P</span><span>Pulse</span></div>
+        <div className="brand"><span className="brand-mark">A</span><span>AlexLife</span></div>
         <nav aria-label="Primary navigation">
           {tabs.map(tab => (
             <button key={tab.id} className={activeTab === tab.id ? 'nav-item active' : 'nav-item'} onClick={() => setActiveTab(tab.id)}>

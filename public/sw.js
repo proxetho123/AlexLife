@@ -1,5 +1,5 @@
-const CACHE = 'pulse-v1'
-const ASSETS = ['/life-app/', '/life-app/manifest.webmanifest', '/life-app/favicon.svg']
+const CACHE = 'alexlife-v1'
+const ASSETS = ['/AlexLife/', '/AlexLife/manifest.webmanifest', '/AlexLife/favicon.svg']
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)))
