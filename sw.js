@@ -1,5 +1,5 @@
-const CACHE = 'alexlife-v2'
-const ASSETS = ['/AlexLife/', '/AlexLife/manifest.webmanifest', '/AlexLife/icons.jpg']
+const CACHE = 'alexlife-v3'
+const ASSETS = ['/AlexLife/', '/AlexLife/manifest.webmanifest', '/AlexLife/icons.jpg', '/AlexLife/invoice.html']
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)))
