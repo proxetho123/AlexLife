@@ -1,0 +1,17 @@
+{
+  "name": "Pulse Personal Productivity",
+  "short_name": "Pulse",
+  "start_url": "/life-app/",
+  "scope": "/life-app/",
+  "display": "standalone",
+  "background_color": "#101113",
+  "theme_color": "#101113",
+  "icons": [
+    {
+      "src": "/life-app/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
