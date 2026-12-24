@@ -27,3 +27,31 @@ self.addEventListener('fetch', event => {
       .catch(() => caches.match(event.request))
   )
 })
+
+self.addEventListener('push', (event) => {
+  const data = event.data ? event.data.json() : {};
+  const title = data.title || 'AlexLife Check-in';
+  const options = {
+    body: data.body || 'Time for a quick check-in on your tasks!',
+    icon: '/icon-192.png', // update if your icon filename is different
+    badge: '/icon-192.png',
+    data: { url: data.url || '/' },
+  };
+
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = event.notification.data?.url || '/';
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      for (const client of list) {
+        if (client.url.includes(targetUrl) && 'focus' in client) {
+          return client.focus();
+        }
+      }
+      return clients.openWindow(targetUrl);
+    })
+  );
+});
