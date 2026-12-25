@@ -19,6 +19,7 @@ const icons = {
   notes: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></>,
   trackers: <><path d="M4 20V10M10 20V4M16 20v-7M22 20V7"/></>,
   invoices: <><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 7h10M7 11h10M7 15h6M7 18h4"/></>,
+  alex: <><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></>,
 }
 
 function Icon({ name }) {
@@ -53,6 +54,7 @@ const tabs = [
   { id: 'notes', label: 'Notes & Ideas' },
   { id: 'trackers', label: 'Trackers' },
   { id: 'invoices', label: 'Invoices' },
+  { id: 'alex', label: 'Alex' },
 ]
 
 function Invoices() {
@@ -386,6 +388,7 @@ export default function App() {
           {activeTab === 'notes' && <Notes notes={notes} addNote={addNote} deleteNote={deleteNote} />}
           {activeTab === 'trackers' && <Trackers trackers={trackers} addTracker={addTracker} updateTracker={updateTracker} deleteTracker={deleteTracker} />}
           {activeTab === 'invoices' && <Invoices />}
+          {activeTab === 'alex' && <Alex />}          
         </ErrorBoundary>
       </main>
 
