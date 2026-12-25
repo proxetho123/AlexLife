@@ -1,8 +1,8 @@
 {
   "name": "AlexLife",
   "short_name": "AlexLife",
-  "start_url": "/AlexLife/",
-  "scope": "/AlexLife/",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#101113",
   "theme_color": "#101113",
