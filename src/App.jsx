@@ -1,13 +1,14 @@
-import { enablePushNotifications } from './enablePush.js';
 import { Component, useEffect, useState } from 'react'
 import './App.css'
 import { supabase } from './supabaseClient'
+import { enablePushNotifications } from './enablePush.js'
+import Login from './components/Login'
 import { Today } from './components/Today'
 import { Tasks } from './components/Tasks'
 import { Notes } from './components/Notes'
 import { Trackers } from './components/Trackers'
 import { useLocalStorage } from './hooks/useLocalStorage'
-import Alex from './components/Alex';
+import Alex from './components/Alex'
 
 function createTemporaryId(type) {
   return `temp-${type}-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`}`
@@ -78,46 +79,6 @@ function Invoices() {
   )
 }
 
-function AuthScreen() {
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [mode, setMode] = useState('login')
-  const [message, setMessage] = useState('')
-  const [submitting, setSubmitting] = useState(false)
-
-  async function submit(event) {
-    event.preventDefault()
-    setSubmitting(true)
-    setMessage('')
-    const action = mode === 'login'
-      ? supabase.auth.signInWithPassword({ email, password })
-      : supabase.auth.signUp({ email, password })
-    const { error } = await action
-    if (error) setMessage(error.message)
-    else if (mode === 'signup') setMessage('Account created. Check your email if confirmation is enabled.')
-    setSubmitting(false)
-  }
-
-  return (
-    <main className="auth-shell">
-      <form className="auth-card" onSubmit={submit}>
-        <div className="brand auth-brand"><span className="brand-mark">A</span><span>AlexLife</span></div>
-        <div>
-          <p className="eyebrow">Personal workspace</p>
-          <h1>{mode === 'login' ? 'Welcome back' : 'Create account'}</h1>
-        </div>
-        <label>Email<input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" required /></label>
-        <label>Password<input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters" minLength={6} required /></label>
-        {message && <p className="auth-message">{message}</p>}
-        <button className="auth-submit" type="submit" disabled={submitting}>{submitting ? 'Please wait...' : mode === 'login' ? 'Sign in' : 'Sign up'}</button>
-        <button className="auth-switch" type="button" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setMessage('') }}>
-          {mode === 'login' ? 'New here? Create an account' : 'Already have an account? Sign in'}
-        </button>
-      </form>
-    </main>
-  )
-}
-
 export default function App() {
   const [activeTab, setActiveTab] = useState('today')
   const [session, setSession] = useState(null)
@@ -128,14 +89,14 @@ export default function App() {
   const [syncError, setSyncError] = useState('')
 
   const handleEnablePush = async () => {
-  try {
-    const subscription = await enablePushNotifications();
-    console.log('PUSH SUBSCRIPTION:', JSON.stringify(subscription));
-    alert('Notifications enabled! Check console for subscription JSON.');
-  } catch (err) {
-    alert(err.message);
+    try {
+      const subscription = await enablePushNotifications()
+      console.log('PUSH SUBSCRIPTION:', JSON.stringify(subscription))
+      alert('Notifications enabled! Check console for subscription JSON.')
+    } catch (err) {
+      alert(err.message)
+    }
   }
-};
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -356,8 +317,25 @@ export default function App() {
     }
   }
 
-  if (authLoading) return <div className="auth-shell"><div className="auth-loading">Loading...</div></div>
-  if (!session) return <AuthScreen />
+  if (authLoading) {
+    return (
+      <div
+        style={{
+          minHeight: '100svh',
+          display: 'grid',
+          placeItems: 'center',
+          background: '#16120f',
+          color: '#ede6d8',
+          letterSpacing: '0.14em',
+          fontSize: '13px',
+        }}
+      >
+        Loading...
+      </div>
+    )
+  }
+
+  if (!session) return <Login />
 
   return (
     <div className="app-shell">
@@ -373,14 +351,12 @@ export default function App() {
         <div className="sidebar-footer">
           <div className="avatar">CN</div>
           <div><strong>Calvin</strong><small>Personal space</small></div>
-          <button onClick={handleEnablePush} title="Enable Check-ins">🔔</button>
-          <button className="logout-button" onClick={() => supabase.auth.signOut()} aria-label="Sign out">↗</button>
+          <button className="logout-button" onClick={handleEnablePush} title="Enable Check-ins" aria-label="Enable Check-ins">🔔</button>
+          <button className="logout-button" onClick={() => supabase.auth.signOut()} title="Sign out" aria-label="Sign out">↗</button>
         </div>
       </aside>
 
-
       <main className="main-content">
-        <button onClick={handleEnablePush}>Enable Check-ins</button>
         {syncError && <div className="sync-error">{syncError}</div>}
         <ErrorBoundary key={activeTab}>
           {activeTab === 'today' && <Today tasks={tasks} addTask={addTask} updateTask={updateTask} />}
@@ -388,7 +364,7 @@ export default function App() {
           {activeTab === 'notes' && <Notes notes={notes} addNote={addNote} deleteNote={deleteNote} />}
           {activeTab === 'trackers' && <Trackers trackers={trackers} addTracker={addTracker} updateTracker={updateTracker} deleteTracker={deleteTracker} />}
           {activeTab === 'invoices' && <Invoices />}
-          {activeTab === 'alex' && <Alex />}          
+          {activeTab === 'alex' && <Alex />}
         </ErrorBoundary>
       </main>
 
@@ -402,4 +378,3 @@ export default function App() {
     </div>
   )
 }
-
