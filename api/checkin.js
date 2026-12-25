@@ -1,7 +1,29 @@
 import * as webpush from 'web-push';
 
+const MESSAGES = [
+  {
+    title: 'AlexLife Check-in',
+    body: 'What is your #1 priority right now?',
+  },
+  {
+    title: 'Quick Check-in',
+    body: 'How is your energy holding up? Time to log a quick update.',
+  },
+  {
+    title: 'Daily Progress',
+    body: 'Any small wins to log today?',
+  },
+  {
+    title: 'Focus Check',
+    body: 'Still working on what matters most, or time to reset?',
+  },
+  {
+    title: 'End-of-Day Reflection',
+    body: 'Tap to wrap up your tasks and clear your head for tomorrow.',
+  },
+];
+
 export default async function handler(req, res) {
-  // Optional: protect endpoint with a secret header
   if (process.env.CRON_SECRET && req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
@@ -12,19 +34,24 @@ export default async function handler(req, res) {
     process.env.VAPID_PRIVATE_KEY
   );
 
-  // Replace this with a lookup from your Supabase table once wired up
-  const subscription = process.env.PUSH_SUBSCRIPTION
-    ? JSON.parse(process.env.PUSH_SUBSCRIPTION)
-    : null;
+  const subscription = req.body?.endpoint
+    ? req.body
+    : req.body?.subscription
+      ? req.body.subscription
+      : process.env.PUSH_SUBSCRIPTION
+        ? JSON.parse(process.env.PUSH_SUBSCRIPTION)
+        : null;
 
   if (!subscription) {
     return res.status(400).json({ error: 'No push subscription configured yet.' });
   }
 
+  const randomMsg = MESSAGES[Math.floor(Math.random() * MESSAGES.length)];
+
   const payload = JSON.stringify({
-    title: 'AlexLife Check-in',
-    body: 'How is your day going? Tap to log your progress.',
-    url: '/',
+    title: req.body?.title || randomMsg.title,
+    body: req.body?.body || randomMsg.body,
+    url: req.body?.url || '/',
   });
 
   try {
