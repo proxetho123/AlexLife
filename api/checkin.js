@@ -1,5 +1,8 @@
-import * as webpush from 'web-push';
+import { createRequire } from 'module';
 import { createClient } from '@supabase/supabase-js';
+
+const require = createRequire(import.meta.url);
+const webpush = require('web-push');
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
