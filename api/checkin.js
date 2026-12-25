@@ -2,64 +2,64 @@ import { createClient } from '@supabase/supabase-js';
 
 const MESSAGES = [
   {
+    title: 'Good Morning',
+    body: 'What is your #1 priority today?',
+  },
+  {
     title: 'AlexLife Check-in',
-    body: 'What is your #1 priority right now?',
+    body: 'Pick the one task that would make today a win.',
   },
   {
-    title: 'Quick Check-in',
-    body: 'How is your energy holding up? Time to log a quick update.',
+    title: 'Morning Kickoff',
+    body: 'Quick check: water, stretch, and set your top 3 for today.',
   },
   {
-    title: 'Daily Progress',
-    body: 'Any small wins to log today?',
+    title: 'Fresh Start',
+    body: 'What is the first small step you can knock out right now?',
   },
   {
-    title: 'Focus Check',
-    body: 'Still working on what matters most, or time to reset?',
+    title: 'Energy Check',
+    body: 'How are you feeling this morning? Log a quick check-in.',
   },
   {
-    title: 'End-of-Day Reflection',
-    body: 'Tap to wrap up your tasks and clear your head for tomorrow.',
+    title: 'Focus for Today',
+    body: 'What matters most today? Lock it in before the noise starts.',
   },
   {
-    title: 'Momentum Check',
-    body: 'What is one thing you can finish in the next 30 minutes?',
+    title: 'Plan Your Day',
+    body: 'Take 60 seconds to review your tasks and clear your head.',
   },
   {
-    title: 'Pause & Breathe',
-    body: 'Quick check: water, posture, and a 2-minute mental reset.',
+    title: 'First Win',
+    body: 'Which quick task can you finish early to build momentum?',
   },
   {
-    title: 'Midday Pulse',
-    body: 'Is today going to plan, or do you need to reprioritize?',
+    title: 'Daily Intention',
+    body: 'How do you want to show up today?',
   },
   {
-    title: 'Brain Dump',
-    body: 'Anything bouncing around in your head? Log it and let it go.',
+    title: 'Morning Check-in',
+    body: 'Anything on your mind before you dive into the day?',
   },
   {
-    title: 'Energy Audit',
-    body: 'What drained you today, and what gave you a boost?',
+    title: 'Protect Your Time',
+    body: 'Block out your best focus hour before checking messages.',
   },
   {
-    title: 'Tiny Step',
-    body: 'No need to do it all. What is the smallest next move?',
+    title: 'Simple Goal',
+    body: 'No need to do everything. What is the must-do today?',
   },
   {
-    title: 'Gratitude Check',
-    body: 'Name one good thing that happened today so far.',
+    title: 'Wake-Up Reset',
+    body: 'New day, clean slate. Tap to log your morning plan.',
   },
   {
-    title: 'Deep Work Check',
-    body: 'Are you doing focused work or just staying busy?',
+    title: 'Momentum Start',
+    body: 'Start with the hardest thing first, or build up with an easy win?',
   },
   {
-    title: 'Task Triage',
-    body: 'Pick one task to drop or push to tomorrow so you can focus.',
-  },
-  {
-    title: 'Evening Wind-down',
-    body: 'Log how today went and lock in your top goal for tomorrow.',
+    title: 'Today’s Anchor',
+    body: 'If you only finish one thing today, what should it be?',
   },
 ];
 
