@@ -38,11 +38,18 @@ export default function Alex() {
   const [loading, setLoading] = useState(false);
   const [models, setModels] = useState([]);
   const [activeModel, setActiveModel] = useState('Auto Fallback');
+  const [isMobile, setIsMobile] = useState(() => window.innerWidth <= 760);
+  const [showHistory, setShowHistory] = useState(false);
   const bottomRef = useRef(null);
 
   const activeChat = chats.find((c) => c.id === activeChatId) ?? chats[0];
 
-  // Save chats to localStorage whenever they change
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth <= 760);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
@@ -51,7 +58,6 @@ export default function Alex() {
     }
   }, [chats]);
 
-  // Fetch available model pills from /api/chat
   useEffect(() => {
     fetch('/api/chat')
       .then((r) => (r.ok ? r.json() : null))
@@ -61,7 +67,6 @@ export default function Alex() {
       .catch(() => {});
   }, []);
 
-  // Scroll to bottom on new message
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [activeChat?.messages?.length, loading]);
@@ -72,6 +77,12 @@ export default function Alex() {
     setActiveChatId(next.id);
     setActiveModel('Auto Fallback');
     setInput('');
+    if (isMobile) setShowHistory(false);
+  }
+
+  function handleSelectChat(id) {
+    setActiveChatId(id);
+    if (isMobile) setShowHistory(false);
   }
 
   function handleDeleteChat(e, id) {
@@ -177,33 +188,66 @@ export default function Alex() {
   }
 
   return (
-    <div style={styles.wrapper}>
+    <div
+      style={{
+        ...styles.wrapper,
+        height: isMobile ? 'calc(100dvh - 68px - env(safe-area-inset-bottom))' : 'calc(100vh - 24px)',
+        padding: isMobile ? '0' : '12px',
+        gap: isMobile ? '0' : '12px',
+      }}
+    >
       {/* Main Chat Area */}
-      <section style={styles.chatPanel}>
-        <header style={styles.header}>
-          <div>
+      <section
+        style={{
+          ...styles.chatPanel,
+          borderRadius: isMobile ? '0' : '16px',
+          borderLeft: isMobile ? 'none' : undefined,
+          borderRight: isMobile ? 'none' : undefined,
+          borderTop: isMobile ? 'none' : undefined,
+        }}
+      >
+        <header
+          style={{
+            ...styles.header,
+            paddingTop: isMobile ? 'max(14px, env(safe-area-inset-top))' : '14px',
+          }}
+        >
+          <div style={styles.headerTop}>
             <div style={styles.titleRow}>
               <h2 style={styles.title}>Alex</h2>
-              <span style={styles.activeBadge}>Active: {activeModel}</span>
+              <span style={styles.activeBadge}>{activeModel}</span>
             </div>
-            <div style={styles.pillsRow}>
-              {models.map((m) => (
-                <span
-                  key={m.id}
-                  style={{
-                    ...styles.pill,
-                    opacity: m.available ? 1 : 0.4,
-                    borderColor:
-                      activeModel === m.label ? 'var(--accent, #6b8e67)' : 'var(--line, rgba(232, 224, 210, 0.14))',
-                    background:
-                      activeModel === m.label ? 'rgba(58, 77, 57, 0.35)' : 'rgba(232, 224, 210, 0.04)',
-                    color: activeModel === m.label ? '#dce7d9' : '#c7bcab',
-                  }}
-                >
-                  {m.label}
-                </span>
-              ))}
-            </div>
+            {isMobile && (
+              <button
+                type="button"
+                onClick={() => setShowHistory((s) => !s)}
+                style={styles.historyToggleBtn}
+              >
+                {showHistory ? 'Close' : 'History'}
+              </button>
+            )}
+          </div>
+          <div style={styles.pillsRow}>
+            {models.map((m) => (
+              <span
+                key={m.id}
+                style={{
+                  ...styles.pill,
+                  opacity: m.available ? 1 : 0.4,
+                  borderColor:
+                    activeModel === m.label
+                      ? 'var(--accent, #6b8e67)'
+                      : 'var(--line, rgba(232, 224, 210, 0.14))',
+                  background:
+                    activeModel === m.label
+                      ? 'rgba(58, 77, 57, 0.35)'
+                      : 'rgba(232, 224, 210, 0.04)',
+                  color: activeModel === m.label ? '#dce7d9' : '#c7bcab',
+                }}
+              >
+                {m.label}
+              </span>
+            ))}
           </div>
         </header>
 
@@ -213,6 +257,7 @@ export default function Alex() {
               key={i}
               style={{
                 ...styles.bubble,
+                maxWidth: isMobile ? '88%' : '76%',
                 ...(msg.role === 'user' ? styles.userBubble : styles.aiBubble),
               }}
             >
@@ -245,52 +290,65 @@ export default function Alex() {
         </form>
       </section>
 
-      {/* Right Chat History Sidebar */}
-      <aside style={styles.historyPanel}>
-        <button type="button" onClick={handleNewChat} style={styles.newChatBtn}>
-          + New chat
-        </button>
+      {/* Mobile backdrop */}
+      {isMobile && showHistory && (
+        <div
+          onClick={() => setShowHistory(false)}
+          style={styles.backdrop}
+        />
+      )}
 
-        <div style={styles.historyLabel}>History</div>
+      {/* History Sidebar (fixed right on desktop, slide-over drawer on mobile) */}
+      {(!isMobile || showHistory) && (
+        <aside
+          style={{
+            ...styles.historyPanel,
+            ...(isMobile ? styles.historyPanelMobile : {}),
+          }}
+        >
+          <button type="button" onClick={handleNewChat} style={styles.newChatBtn}>
+            + New chat
+          </button>
 
-        <div style={styles.historyList}>
-          {chats.map((chat) => {
-            const isActive = chat.id === activeChat?.id;
-            return (
-              <div
-                key={chat.id}
-                onClick={() => setActiveChatId(chat.id)}
-                style={{
-                  ...styles.historyItem,
-                  ...(isActive ? styles.historyItemActive : {}),
-                }}
-                title={chat.title}
-              >
-                <span style={styles.historyTitle}>{chat.title}</span>
-                <button
-                  type="button"
-                  onClick={(e) => handleDeleteChat(e, chat.id)}
-                  style={styles.deleteBtn}
-                  aria-label="Delete chat"
-                  title="Delete chat"
+          <div style={styles.historyLabel}>History</div>
+
+          <div style={styles.historyList}>
+            {chats.map((chat) => {
+              const isActive = chat.id === activeChat?.id;
+              return (
+                <div
+                  key={chat.id}
+                  onClick={() => handleSelectChat(chat.id)}
+                  style={{
+                    ...styles.historyItem,
+                    ...(isActive ? styles.historyItemActive : {}),
+                  }}
+                  title={chat.title}
                 >
-                  ×
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </aside>
+                  <span style={styles.historyTitle}>{chat.title}</span>
+                  <button
+                    type="button"
+                    onClick={(e) => handleDeleteChat(e, chat.id)}
+                    style={styles.deleteBtn}
+                    aria-label="Delete chat"
+                    title="Delete chat"
+                  >
+                    ×
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </aside>
+      )}
     </div>
   );
 }
 
 const styles = {
   wrapper: {
+    position: 'relative',
     display: 'flex',
-    gap: '12px',
-    height: 'calc(100vh - 64px)',
-    minHeight: '520px',
     width: '100%',
     boxSizing: 'border-box',
     fontFamily: 'inherit',
@@ -302,19 +360,25 @@ const styles = {
     flexDirection: 'column',
     background: 'var(--panel, #1e1915)',
     border: '1px solid var(--line, rgba(232, 224, 210, 0.12))',
-    borderRadius: '16px',
     overflow: 'hidden',
   },
   header: {
-    padding: '14px 18px',
+    padding: '14px 16px 12px',
     borderBottom: '1px solid var(--line, rgba(232, 224, 210, 0.12))',
     background: '#1a1512',
+  },
+  headerTop: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '8px',
+    marginBottom: '8px',
   },
   titleRow: {
     display: 'flex',
     alignItems: 'center',
     gap: '10px',
-    marginBottom: '8px',
+    minWidth: 0,
   },
   title: {
     margin: 0,
@@ -326,6 +390,19 @@ const styles = {
   activeBadge: {
     fontSize: '12px',
     color: 'var(--muted, #a39787)',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  historyToggleBtn: {
+    padding: '5px 12px',
+    borderRadius: '999px',
+    border: '1px solid rgba(232, 224, 210, 0.18)',
+    background: 'rgba(232, 224, 210, 0.06)',
+    color: 'var(--text, #ede6d8)',
+    fontSize: '12px',
+    cursor: 'pointer',
+    flexShrink: 0,
   },
   pillsRow: {
     display: 'flex',
@@ -334,26 +411,27 @@ const styles = {
   },
   pill: {
     fontSize: '11px',
-    padding: '4px 11px',
+    padding: '3px 10px',
     borderRadius: '999px',
     border: '1px solid var(--line, rgba(232, 224, 210, 0.14))',
     background: 'rgba(232, 224, 210, 0.04)',
     color: '#c7bcab',
+    whiteSpace: 'nowrap',
   },
   messages: {
     flex: 1,
     overflowY: 'auto',
-    padding: '20px',
+    padding: '16px',
     display: 'flex',
     flexDirection: 'column',
     gap: '12px',
+    WebkitOverflowScrolling: 'touch',
   },
   bubble: {
-    maxWidth: '76%',
-    padding: '12px 16px',
+    padding: '11px 14px',
     borderRadius: '14px',
     fontSize: '14px',
-    lineHeight: 1.6,
+    lineHeight: 1.55,
     whiteSpace: 'pre-wrap',
     wordBreak: 'break-word',
   },
@@ -380,28 +458,36 @@ const styles = {
   inputBar: {
     display: 'flex',
     gap: '8px',
-    padding: '14px 18px',
+    padding: '12px',
     borderTop: '1px solid var(--line, rgba(232, 224, 210, 0.12))',
     background: '#1a1512',
   },
   input: {
     flex: 1,
-    padding: '11px 15px',
+    minWidth: 0,
+    padding: '11px 14px',
     borderRadius: '12px',
     border: '1px solid rgba(232, 224, 210, 0.14)',
     background: '#14100d',
     color: 'var(--text, #ede6d8)',
-    fontSize: '14px',
+    fontSize: '16px', // prevents iOS auto-zoom on focus
     outline: 'none',
   },
   sendBtn: {
-    padding: '10px 20px',
+    padding: '10px 18px',
     borderRadius: '12px',
     border: '1px solid rgba(201, 122, 64, 0.35)',
     background: 'var(--accent-warm, #c97a40)',
     color: '#16120f',
     fontWeight: 600,
     cursor: 'pointer',
+    flexShrink: 0,
+  },
+  backdrop: {
+    position: 'fixed',
+    inset: 0,
+    background: 'rgba(0, 0, 0, 0.55)',
+    zIndex: 30,
   },
   historyPanel: {
     width: '250px',
@@ -414,6 +500,19 @@ const styles = {
     padding: '14px',
     boxSizing: 'border-box',
     overflow: 'hidden',
+  },
+  historyPanelMobile: {
+    position: 'fixed',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    width: '78vw',
+    maxWidth: '300px',
+    borderRadius: 0,
+    paddingTop: 'max(18px, env(safe-area-inset-top))',
+    paddingBottom: 'calc(76px + env(safe-area-inset-bottom))',
+    zIndex: 40,
+    boxShadow: '-12px 0 40px rgba(0, 0, 0, 0.45)',
   },
   newChatBtn: {
     width: '100%',
