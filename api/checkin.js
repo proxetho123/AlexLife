@@ -17,10 +17,6 @@ const MESSAGES = [
     title: 'Focus Check',
     body: 'Still working on what matters most, or time to reset?',
   },
-  {
-    title: 'End-of-Day Reflection',
-    body: 'Tap to wrap up your tasks and clear your head for tomorrow.',
-  },
 ];
 
 export default async function handler(req, res) {
@@ -36,7 +32,7 @@ export default async function handler(req, res) {
     const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     const publicKey = process.env.VITE_VAPID_PUBLIC_KEY;
     const privateKey = process.env.VAPID_PRIVATE_KEY;
-
+    
     if (!supabaseUrl || !supabaseKey) {
       return res.status(500).json({
         error: 'Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY in Vercel env vars.',
