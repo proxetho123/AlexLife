@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { supabase } from '../supabaseClient';
 
 const STORAGE_KEY = 'alexlife.alex.chats.v1';
 
@@ -18,7 +19,7 @@ function createNewChat() {
   };
 }
 
-function loadChats() {
+function loadLocalChats() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
@@ -32,8 +33,9 @@ function loadChats() {
 }
 
 export default function Alex() {
-  const [chats, setChats] = useState(loadChats);
-  const [activeChatId, setActiveChatId] = useState(() => loadChats()[0].id);
+  const [chats, setChats] = useState(loadLocalChats);
+  const [activeChatId, setActiveChatId] = useState(() => loadLocalChats()[0].id);
+  const [userId, setUserId] = useState(null);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [models, setModels] = useState([]);
@@ -50,6 +52,43 @@ export default function Alex() {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  // Load chats from Supabase so Mac & iPhone stay in sync
+  useEffect(() => {
+    let mounted = true;
+
+    async function loadFromSupabase() {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const uid = sessionData?.session?.user?.id;
+      if (!uid || !mounted) return;
+      setUserId(uid);
+
+      const { data, error } = await supabase
+        .from('alex_chats')
+        .select('id, title, messages, updated_at')
+        .eq('user_id', uid)
+        .order('updated_at', { ascending: false });
+
+      if (error || !mounted) return;
+
+      if (data && data.length > 0) {
+        const mapped = data.map((row) => ({
+          id: row.id,
+          title: row.title,
+          messages: Array.isArray(row.messages) && row.messages.length > 0 ? row.messages : [WELCOME_MSG],
+          updatedAt: new Date(row.updated_at).getTime(),
+        }));
+        setChats(mapped);
+        setActiveChatId(mapped[0].id);
+      }
+    }
+
+    loadFromSupabase();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Keep localStorage as a fast local cache
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
@@ -71,6 +110,17 @@ export default function Alex() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [activeChat?.messages?.length, loading]);
 
+  async function syncChatToSupabase(chat) {
+    if (!userId || !chat) return;
+    await supabase.from('alex_chats').upsert({
+      id: chat.id,
+      user_id: userId,
+      title: chat.title,
+      messages: chat.messages,
+      updated_at: new Date(chat.updatedAt).toISOString(),
+    });
+  }
+
   function handleNewChat() {
     const next = createNewChat();
     setChats((prev) => [next, ...prev]);
@@ -78,6 +128,7 @@ export default function Alex() {
     setActiveModel('Auto Fallback');
     setInput('');
     if (isMobile) setShowHistory(false);
+    syncChatToSupabase(next);
   }
 
   function handleSelectChat(id) {
@@ -87,6 +138,9 @@ export default function Alex() {
 
   function handleDeleteChat(e, id) {
     e.stopPropagation();
+    if (userId) {
+      supabase.from('alex_chats').delete().eq('id', id).eq('user_id', userId).then(() => {});
+    }
     setChats((prev) => {
       const remaining = prev.filter((c) => c.id !== id);
       if (remaining.length === 0) {
@@ -115,15 +169,17 @@ export default function Alex() {
         : text
       : activeChat.title;
 
+    const pendingChat = {
+      ...activeChat,
+      title: nextTitle,
+      updatedAt: Date.now(),
+      messages: updatedMessages,
+    };
+
     setInput('');
     setLoading(true);
-    setChats((prev) =>
-      prev.map((c) =>
-        c.id === activeChat.id
-          ? { ...c, title: nextTitle, updatedAt: Date.now(), messages: updatedMessages }
-          : c
-      )
-    );
+    setChats((prev) => prev.map((c) => (c.id === activeChat.id ? pendingChat : c)));
+    syncChatToSupabase(pendingChat);
 
     try {
       const payload = updatedMessages
@@ -139,55 +195,60 @@ export default function Alex() {
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        const errMsg = {
-          role: 'assistant',
-          content: `Error: ${data.error || 'Request failed.'}`,
-          model: 'Unavailable',
+        const errChat = {
+          ...pendingChat,
+          updatedAt: Date.now(),
+          messages: [
+            ...updatedMessages,
+            {
+              role: 'assistant',
+              content: `Error: ${data.error || 'Request failed.'}`,
+              model: 'Unavailable',
+            },
+          ],
         };
-        setChats((prev) =>
-          prev.map((c) =>
-            c.id === activeChat.id
-              ? { ...c, updatedAt: Date.now(), messages: [...updatedMessages, errMsg] }
-              : c
-          )
-        );
+        setChats((prev) => prev.map((c) => (c.id === activeChat.id ? errChat : c)));
+        syncChatToSupabase(errChat);
         return;
       }
 
       const usedModel = data.model || 'Auto Fallback';
       setActiveModel(usedModel);
 
-      const aiMsg = {
-        role: 'assistant',
-        content: data.reply,
-        model: usedModel,
+      const finalChat = {
+        ...pendingChat,
+        updatedAt: Date.now(),
+        messages: [
+          ...updatedMessages,
+          {
+            role: 'assistant',
+            content: data.reply,
+            model: usedModel,
+          },
+        ],
       };
-      setChats((prev) =>
-        prev.map((c) =>
-          c.id === activeChat.id
-            ? { ...c, updatedAt: Date.now(), messages: [...updatedMessages, aiMsg] }
-            : c
-        )
-      );
+      setChats((prev) => prev.map((c) => (c.id === activeChat.id ? finalChat : c)));
+      syncChatToSupabase(finalChat);
     } catch (err) {
-      const errMsg = {
-        role: 'assistant',
-        content: `Network error: ${err.message}`,
-        model: 'Offline',
+      const netErrChat = {
+        ...pendingChat,
+        updatedAt: Date.now(),
+        messages: [
+          ...updatedMessages,
+          {
+            role: 'assistant',
+            content: `Network error: ${err.message}`,
+            model: 'Offline',
+          },
+        ],
       };
-      setChats((prev) =>
-        prev.map((c) =>
-          c.id === activeChat.id
-            ? { ...c, updatedAt: Date.now(), messages: [...updatedMessages, errMsg] }
-            : c
-        )
-      );
+      setChats((prev) => prev.map((c) => (c.id === activeChat.id ? netErrChat : c)));
     } finally {
       setLoading(false);
     }
   }
 
-    return (
+  return (
     <div
       style={{
         ...styles.wrapper,
@@ -298,7 +359,7 @@ export default function Alex() {
         />
       )}
 
-      {/* History Sidebar (fixed right on desktop, slide-over drawer on mobile) */}
+      {/* History Sidebar */}
       {(!isMobile || showHistory) && (
         <aside
           style={{
@@ -470,7 +531,7 @@ const styles = {
     border: '1px solid rgba(232, 224, 210, 0.14)',
     background: '#14100d',
     color: 'var(--text, #ede6d8)',
-    fontSize: '16px', // prevents iOS auto-zoom on focus
+    fontSize: '16px',
     outline: 'none',
   },
   sendBtn: {
