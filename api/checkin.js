@@ -53,8 +53,7 @@ export default async function handler(req, res) {
     webpush.setVapidDetails('mailto:calvin.nntp@gmail.com', publicKey, privateKey);
 
     // Pick a daily message using Singapore time (UTC+8), no back-to-back repeats
-    const sgtDay = Math.floor((Date.now() + 8 * 60 * 60 * 1000) / (1000 * 60 * 60 * 24));
-    const index = (sgtDay * 7) % MESSAGES.length;
+    const index = Math.floor(Math.random() * MESSAGES.length);
     const msg = MESSAGES[index];
 
     const payload = JSON.stringify({
