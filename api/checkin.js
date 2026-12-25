@@ -17,6 +17,50 @@ const MESSAGES = [
     title: 'Focus Check',
     body: 'Still working on what matters most, or time to reset?',
   },
+  {
+    title: 'End-of-Day Reflection',
+    body: 'Tap to wrap up your tasks and clear your head for tomorrow.',
+  },
+  {
+    title: 'Momentum Check',
+    body: 'What is one thing you can finish in the next 30 minutes?',
+  },
+  {
+    title: 'Pause & Breathe',
+    body: 'Quick check: water, posture, and a 2-minute mental reset.',
+  },
+  {
+    title: 'Midday Pulse',
+    body: 'Is today going to plan, or do you need to reprioritize?',
+  },
+  {
+    title: 'Brain Dump',
+    body: 'Anything bouncing around in your head? Log it and let it go.',
+  },
+  {
+    title: 'Energy Audit',
+    body: 'What drained you today, and what gave you a boost?',
+  },
+  {
+    title: 'Tiny Step',
+    body: 'No need to do it all. What is the smallest next move?',
+  },
+  {
+    title: 'Gratitude Check',
+    body: 'Name one good thing that happened today so far.',
+  },
+  {
+    title: 'Deep Work Check',
+    body: 'Are you doing focused work or just staying busy?',
+  },
+  {
+    title: 'Task Triage',
+    body: 'Pick one task to drop or push to tomorrow so you can focus.',
+  },
+  {
+    title: 'Evening Wind-down',
+    body: 'Log how today went and lock in your top goal for tomorrow.',
+  },
 ];
 
 export default async function handler(req, res) {
