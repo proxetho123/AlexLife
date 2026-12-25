@@ -32,6 +32,16 @@ export async function enablePushNotifications() {
     applicationServerKey: urlBase64ToUint8Array(publicVapidKey),
   });
 
-  // Return it so you can save it to Supabase or copy it for testing
+  // Auto-save this device's subscription to Supabase
+  const res = await fetch('/api/subscribe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ subscription }),
+  });
+
+  if (!res.ok) {
+    throw new Error('Failed to save push subscription');
+  }
+
   return subscription;
 }

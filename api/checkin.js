@@ -1,4 +1,10 @@
 import * as webpush from 'web-push';
+import { createClient } from '@supabase/supabase-js';
+
+const supabase = createClient(
+  process.env.SUPABASE_URL,
+  process.env.SUPABASE_SERVICE_ROLE_KEY
+);
 
 const MESSAGES = [
   {
@@ -34,30 +40,47 @@ export default async function handler(req, res) {
     process.env.VAPID_PRIVATE_KEY
   );
 
-  const subscription = req.body?.endpoint
-    ? req.body
-    : req.body?.subscription
-      ? req.body.subscription
-      : process.env.PUSH_SUBSCRIPTION
-        ? JSON.parse(process.env.PUSH_SUBSCRIPTION)
-        : null;
-
-  if (!subscription) {
-    return res.status(400).json({ error: 'No push subscription configured yet.' });
-  }
-
-  const randomMsg = MESSAGES[Math.floor(Math.random() * MESSAGES.length)];
+  // Pick a daily message using Singapore time (UTC+8), no back-to-back repeats
+  const sgtDay = Math.floor((Date.now() + 8 * 60 * 60 * 1000) / (1000 * 60 * 60 * 24));
+  const index = (sgtDay * 7) % MESSAGES.length;
+  const msg = MESSAGES[index];
 
   const payload = JSON.stringify({
-    title: req.body?.title || randomMsg.title,
-    body: req.body?.body || randomMsg.body,
+    title: req.body?.title || msg.title,
+    body: req.body?.body || msg.body,
     url: req.body?.url || '/',
   });
 
-  try {
-    await webpush.sendNotification(subscription, payload);
-    return res.status(200).json({ ok: true });
-  } catch (err) {
-    return res.status(500).json({ error: err.message });
+  // Fetch all subscribed devices from Supabase
+  const { data: rows, error } = await supabase
+    .from('push_subscriptions')
+    .select('endpoint, subscription');
+
+  if (error) {
+    return res.status(500).json({ error: error.message });
   }
+
+  if (!rows || rows.length === 0) {
+    return res.status(200).json({ ok: true, sent: 0, message: 'No devices subscribed yet.' });
+  }
+
+  let sent = 0;
+  let removed = 0;
+
+  await Promise.all(
+    rows.map(async (row) => {
+      try {
+        await webpush.sendNotification(row.subscription, payload);
+        sent += 1;
+      } catch (err) {
+        // 404 or 410 means the user uninstalled/unsubscribed — clean it up automatically
+        if (err.statusCode === 404 || err.statusCode === 410) {
+          await supabase.from('push_subscriptions').delete().eq('endpoint', row.endpoint);
+          removed += 1;
+        }
+      }
+    })
+  );
+
+  return res.status(200).json({ ok: true, total: rows.length, sent, removed });
 }
