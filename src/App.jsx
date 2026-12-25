@@ -7,6 +7,7 @@ import { Tasks } from './components/Tasks'
 import { Notes } from './components/Notes'
 import { Trackers } from './components/Trackers'
 import { useLocalStorage } from './hooks/useLocalStorage'
+import Alex from './components/Alex';
 
 function createTemporaryId(type) {
   return `temp-${type}-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`}`
@@ -398,3 +399,4 @@ export default function App() {
     </div>
   )
 }
+
