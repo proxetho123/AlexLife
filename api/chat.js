@@ -3,32 +3,27 @@
 // Ordered list: tries top to bottom. If one fails or runs out of quota, it moves to the next.
 const MODEL_CHAIN = [
   {
-    id: 'gemini-2.5-flash',
-    label: 'Gemini 2.5 Flash',
-    provider: 'openai-compat',
-    url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
-    keyEnv: 'GEMINI_API_KEY',
+    id: 'gemini-3.5-flash-lite',
+    label: 'Gemini 3.5 Flash-Lite',
+    provider: 'gemini',
+    model: 'gemini-3.5-flash-lite',
+    envKey: 'GEMINI_API_KEY',
   },
   {
-    id: 'google/gemini-2.0-flash-exp:free',
-    label: 'OpenRouter (Gemini Free)',
-    provider: 'openai-compat',
+    id: 'openrouter-free',
+    label: 'OpenRouter Free',
+    provider: 'openai',
     url: 'https://openrouter.ai/api/v1/chat/completions',
-    keyEnv: 'OPENROUTER_API_KEY',
+    model: 'openrouter/free',
+    envKey: 'OPENROUTER_API_KEY',
   },
   {
-    id: 'meta/llama-3.1-8b-instruct:free',
-    label: 'OpenRouter (Llama Free)',
-    provider: 'openai-compat',
-    url: 'https://openrouter.ai/api/v1/chat/completions',
-    keyEnv: 'OPENROUTER_API_KEY',
-  },
-  {
-    id: 'nvidia/llama-3.1-nemotron-70b-instruct',
-    label: 'NVIDIA Nemotron',
-    provider: 'openai-compat',
+    id: 'nvidia-nemotron-3.5-super-vl',
+    label: 'Nemotron 3.5 Super VL',
+    provider: 'openai',
     url: 'https://integrate.api.nvidia.com/v1/chat/completions',
-    keyEnv: 'NVIDIA_API_KEY',
+    model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    envKey: 'NVIDIA_API_KEY',
   },
 ];
 
