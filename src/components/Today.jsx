@@ -15,12 +15,12 @@ export function Today({ tasks, addTask, updateTask }) {
     event.preventDefault()
     const title = quickAdd.trim()
     if (!title) return
-    addTask({ title, completed: false, is_priority: true, priority: 'High', due: null })
+    addTask({ title, completed: false, priority: 'High', category: 'General', due_date: null })
     setQuickAdd('')
   }
 
   const openTasks = tasks.filter(task => !task.completed).length
-  const priorities = tasks.filter(task => task.is_priority).slice(0, 3)
+  const priorities = tasks.filter(task => task.priority === 'High').slice(0, 3)
 
   return (
     <section className="page today-page">

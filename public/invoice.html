@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Invoice generator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f3f2ee;--panel:#fff;--ink:#1d2320;--mute:#68716c;--line:#d9dad4;--accent:#3d5a45;--accent-ink:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101113;--panel:#181a1e;--ink:#ecece8;--mute:#9aa39e;--line:#2b2e35;--accent:#8fb49a;--accent-ink:#10150f}}
+:root[data-theme="dark"]{--bg:#101113;--panel:#181a1e;--ink:#ecece8;--mute:#9aa39e;--line:#2b2e35;--accent:#8fb49a;--accent-ink:#10150f}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.app{display:grid;grid-template-columns:minmax(300px,400px) 1fr;gap:20px;padding:20px;max-width:1300px;margin:0 auto}
+@media(max-width:900px){.app{grid-template-columns:1fr;padding:12px}}
+.form{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px;align-self:start}
+.form h1{font-size:18px;margin:0 0 4px}
+.hint,.note{color:var(--mute);font-size:13px;margin:0 0 12px}
+fieldset{border:0;border-top:1px solid var(--line);margin:0;padding:12px 0}
+legend{font-weight:600;padding:0 6px 0 0}
+label{display:block;font-size:13px;color:var(--mute);margin:8px 0 2px}
+input,textarea{width:100%;font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:4px;padding:6px 8px}
+input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+textarea{resize:vertical;min-height:70px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.item{border:1px solid var(--line);border-radius:4px;padding:8px;margin:8px 0}
+.ln-row{display:grid;grid-template-columns:1fr 70px 32px;gap:6px;margin-top:6px}
+button{font:inherit;cursor:pointer;border-radius:4px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);padding:6px 12px}
+button.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+button.x{padding:4px 0}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.paper-wrap{overflow-x:auto}
+/* A4 page, 0.5in margins, Gill Sans MT like the Word file */
+.paper{background:#fff;color:#000;width:210mm;min-height:297mm;margin:0 auto;padding:12.7mm;box-shadow:0 1px 6px rgba(0,0,0,.18);font-family:"Gill Sans MT","Gill Sans","Gill Sans Nova",Calibri,sans-serif;font-size:10pt;line-height:13pt;display:flex;flex-direction:column}
+.top{min-height:165mm}
+.paper h2{font-size:18pt;line-height:24pt;font-weight:700;letter-spacing:.9em;margin:0 0 26pt}
+.cap{font-size:9pt;font-weight:700;letter-spacing:.55em;line-height:13pt}
+.meta{display:flex;justify-content:space-between;margin-bottom:24pt}
+.meta .r{text-align:right;white-space:nowrap}
+.pre{white-space:pre-line}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+th,td{border:.5pt solid #000;padding:0 5.4pt;vertical-align:top;font-weight:400}
+th{background:#d1d1d1;font-weight:700;text-align:left;line-height:13pt}
+th.c,td.c{text-align:center}
+td.n,th.n{text-align:right}
+th.n{text-align:center}
+.ln{height:13pt;line-height:13pt}
+ul{margin:0;padding:0 0 0 31pt}
+li{line-height:13pt;height:13pt}
+tr.tot td{height:30.5pt;vertical-align:middle;font-size:14pt;text-align:center}
+tr.tot td.b{font-weight:700}
+.bottom{display:flex;justify-content:space-between;gap:16pt;align-items:flex-start}
+.bottom .name{text-align:right;margin-top:16pt}
+.bottom .name b{display:block;font-size:14pt;line-height:20pt;letter-spacing:.35em}
+.bottom .name span{font-size:8pt;line-height:11pt;display:block}
+@media print{
+ @page{size:A4;margin:0}
+ body{background:#fff}
+ .form{display:none}
+ .app{display:block;padding:0}
+ .paper-wrap{overflow:visible}
+ .paper{box-shadow:none;margin:0;min-height:296mm}
+}
+</style>
+</head>
+<body>
+<div class="app">
+ <section class="form" aria-label="Invoice details">
+  <h1>Invoice details</h1>
+  <p class="hint">The invoice on the right updates as you type. Entries stay only in this browser.</p>
+  <fieldset><legend>Invoice</legend>
+   <div class="row">
+    <div><label for="no">Invoice no.</label><input id="no" data-k="no"></div>
+    <div><label for="date">Date</label><input id="date" data-k="date"></div>
+   </div>
+   <label for="client">Billed to (one line each)</label>
+   <textarea id="client" data-k="client"></textarea>
+   <label for="rate">Default hourly rate ($)</label>
+   <input id="rate" data-k="rate" type="number" min="0" step="0.5">
+  </fieldset>
+  <fieldset><legend>Items</legend>
+   <div id="items"></div>
+   <div class="btns"><button type="button" id="add">Add item</button></div>
+  </fieldset>
+  <fieldset><legend>Your details</legend>
+   <label for="bank">Bank</label><input id="bank" data-k="bank" placeholder="Bank name">
+   <label for="accname">Account name</label><input id="accname" data-k="accname" placeholder="Full account name">
+   <label for="accno">Account number</label><input id="accno" data-k="accno" autocomplete="off" placeholder="Account number">
+   <label for="me">Footer name</label><input id="me" data-k="me" placeholder="Your display name">
+   <label for="contact">Footer contact line</label><input id="contact" data-k="contact" placeholder="City | Phone | Email">
+  </fieldset>
+  <div class="btns">
+   <button type="button" id="pdf">Save / Print PDF</button>
+   <button type="button" id="new" class="ghost">New invoice (keep my details)</button>
+  </div>
+  <p class="note" style="margin-top:10px">On Mac, click Save / Print PDF and choose Save as PDF. On iPhone Safari, open the invoice full page first before printing so only the A4 sheet prints.</p>
+ </section>
+ <div class="paper-wrap"><article class="paper" id="paper" aria-label="Invoice preview"></article></div>
+</div>
+<script>
+(function(){
+var KEY='alexlife-invoice-v1';
+var MONTHS=['January','February','February','March','April','May','June','July','August','September','October','November','December'];
+MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+function today(){var d=new Date();return d.getDate()+' '+MONTHS[d.getMonth()]+' '+d.getFullYear();}
+function blank(){return {no:'001',date:today(),client:'Client name\n+65 0000 0000\nAddress, Singapore',rate:'22',
+ items:[{t:'CAD Drawings',r:'',h:'',lines:[{t:'Touch up plan',h:'4.5'},{t:'Level study',h:'7'},{t:'Site visit & meeting',h:'6.5'}]},
+        {t:'Render',r:'',h:'',lines:[{t:'Base render',h:'32'},{t:'Elevation',h:'12'}]},
+        {t:'3D',r:'',h:'8',lines:[]}]};}
+var keep={bank:'',accname:'',accno:'',me:'',contact:''};
+var s=null;
+try{var raw=localStorage.getItem(KEY);s=raw?JSON.parse(raw):null;}catch(e){s=null;}
+if(!s||!Array.isArray(s.items)){s=blank();for(var k in keep)s[k]=keep[k];}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(s));}catch(e){}}
+function esc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function num(v){var n=parseFloat(v);return isNaN(n)?0:n;}
+function money(n){return '$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
+function rateOf(it){var r=parseFloat(it.r);if(isNaN(r))r=parseFloat(s.rate);return isNaN(r)?0:r;}
+function linesOf(it){return Array.isArray(it.lines)?it.lines:[];}
+function hrs(it){var ls=linesOf(it);return ls.length?ls.reduce(function(a,l){return a+num(l.h);},0):num(it.h);}
+function render(){
+ var tot=0,rows='';
+ s.items.forEach(function(it,i){
+  var ls=linesOf(it),h=hrs(it),r=rateOf(it),a=h*r;tot+=a;
+  var lis=ls.map(function(l){return '<li>'+esc(l.t)+'</li>';}).join('');
+  var hc=ls.length?'<div class="ln">&nbsp;</div>'+ls.map(function(l){return '<div class="ln">'+(l.h===''?'&nbsp;':esc(l.h))+'</div>';}).join(''):'<div class="ln">'+esc(it.h)+'</div>';
+  rows+='<tr><td class="c"><div class="ln">'+(i+1)+'</div></td><td><div class="ln">'+esc(it.t)+'</div>'+(lis?'<ul>'+lis+'</ul>':'')+'</td><td class="n">'+hc+'</td><td class="n"><div class="ln">$ '+r.toFixed(2)+'</div></td><td class="n"><div class="ln">'+money(a)+'</div></td></tr>';
+ });
+ document.getElementById('paper').innerHTML=
+ '<div class="top"><h2>INVOICE</h2>'+
+ '<div class="cap">BILLED TO:</div>'+
+ '<div class="meta"><div class="pre">'+esc(s.client)+'</div><div class="r">Invoice No. '+esc(s.no)+'<br>'+esc(s.date)+'</div></div>'+
+ '<table><colgroup><col style="width:6.37%"><col style="width:60.0%"><col style="width:9.5%"><col style="width:9.8%"><col style="width:14.33%"></colgroup>'+
+ '<thead><tr><th class="c">Item</th><th>Description</th><th class="n">Hours</th><th class="n">Rate</th><th class="n">Amount</th></tr></thead><tbody>'+rows+
+ '<tr class="tot"><td colspan="2"></td><td colspan="2" class="b">Total</td><td>'+money(tot)+'</td></tr></tbody></table></div>'+
+ '<div class="bottom"><div><div class="cap">PAYMENT INFORMATION:</div><div>'+esc(s.bank)+'</div><div>Account name: '+esc(s.accname)+'</div><div>Account Number: '+esc(s.accno)+'</div></div>'+
+ '<div class="name"><b>'+esc(s.me)+'</b><span>'+esc(s.contact)+'</span></div></div>';
+}
+function bindFields(){
+ document.querySelectorAll('[data-k]').forEach(function(el){
+  el.value=s[el.dataset.k]==null?'':s[el.dataset.k];
+  el.oninput=function(){s[el.dataset.k]=el.value;save();render();};
+ });
+}
+function renderItems(){
+ var box=document.getElementById('items');box.innerHTML='';
+ s.items.forEach(function(it,i){
+  it.lines=linesOf(it);
+  var d=document.createElement('div');d.className='item';
+  var h='<label>Item title</label><input data-f="t" value="'+esc(it.t)+'">'+
+   '<div class="row"><div><label>Rate (blank = default)</label><input data-f="r" type="number" min="0" step="0.5" value="'+esc(it.r)+'"></div>'+
+   (it.lines.length?'':'<div><label>Hours</label><input data-f="h" type="number" min="0" step="0.5" value="'+esc(it.h)+'"></div>')+'</div>'+
+   '<label>Bullet lines (each with its own hours)</label>';
+  it.lines.forEach(function(l,j){h+='<div class="ln-row"><input data-l="t" data-j="'+j+'" value="'+esc(l.t)+'" aria-label="Line description"><input data-l="h" data-j="'+j+'" type="number" min="0" step="0.5" value="'+esc(l.h)+'" aria-label="Line hours"><button type="button" class="ghost x" data-dl="'+j+'" aria-label="Remove line">×</button></div>';});
+  h+='<div class="btns"><button type="button" class="ghost" data-al>Add line</button><button type="button" class="ghost" data-del>Remove item</button></div>';
+  d.innerHTML=h;
+  d.querySelectorAll('[data-f]').forEach(function(el){el.oninput=function(){it[el.dataset.f]=el.value;save();render();};});
+  d.querySelectorAll('[data-l]').forEach(function(el){el.oninput=function(){it.lines[+el.dataset.j][el.dataset.l]=el.value;save();render();};});
+  d.querySelectorAll('[data-dl]').forEach(function(b){b.onclick=function(){it.lines.splice(+b.dataset.dl,1);save();renderItems();render();};});
+  d.querySelector('[data-al]').onclick=function(){it.lines.push({t:'',h:''});save();renderItems();render();};
+  d.querySelector('[data-del]').onclick=function(){s.items.splice(i,1);save();renderItems();render();};
+  box.appendChild(d);
+ });
+}
+document.getElementById('add').onclick=function(){s.items.push({t:'New item',r:'',h:'1',lines:[]});save();renderItems();render();};
+document.getElementById('pdf').onclick=function(){window.print();};
+document.getElementById('new').onclick=function(){
+ var n=parseInt(s.no,10),b=blank();
+ b.no=isNaN(n)?s.no:String(n+1).padStart(String(s.no).length,'0');
+ b.rate=s.rate;
+ ['bank','accname','accno','me','contact'].forEach(function(k){b[k]=s[k];});
+ s=b;save();bindFields();renderItems();render();
+};
+bindFields();renderItems();render();
+})();
+</script>
+</body>
+</html>

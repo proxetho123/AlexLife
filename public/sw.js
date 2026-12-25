@@ -1,5 +1,5 @@
-const CACHE = 'alexlife-v1'
-const ASSETS = ['/AlexLife/', '/AlexLife/manifest.webmanifest', '/AlexLife/favicon.svg']
+const CACHE = 'alexlife-v3'
+const ASSETS = ['/AlexLife/', '/AlexLife/manifest.webmanifest', '/AlexLife/icons.jpg', '/AlexLife/invoice.html']
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)))
@@ -33,8 +33,8 @@ self.addEventListener('push', (event) => {
   const title = data.title || 'AlexLife Check-in';
   const options = {
     body: data.body || 'Time for a quick check-in on your tasks!',
-    icon: '/icon-192.png', // update if your icon filename is different
-    badge: '/icon-192.png',
+    icon: '/icons.jpg', // update if your icon filename is different
+    badge: '/icons.jpg',
     data: { url: data.url || '/' },
   };
 

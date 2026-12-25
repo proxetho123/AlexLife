@@ -1,20 +1,49 @@
-import { useEffect, useState } from 'react'
+import { enablePushNotifications } from './enablePush.js';
+import { Component, useEffect, useState } from 'react'
 import './App.css'
 import { supabase } from './supabaseClient'
 import { Today } from './components/Today'
 import { Tasks } from './components/Tasks'
 import { Notes } from './components/Notes'
 import { Trackers } from './components/Trackers'
+import { useLocalStorage } from './hooks/useLocalStorage'
+
+function createTemporaryId(type) {
+  return `temp-${type}-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`}`
+}
 
 const icons = {
   today: <><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M8 2v4M16 2v4M3 9h18"/></>,
   tasks: <><rect x="3" y="4" width="18" height="17" rx="3"/><path d="m7 12 3 3 7-7"/></>,
   notes: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></>,
   trackers: <><path d="M4 20V10M10 20V4M16 20v-7M22 20V7"/></>,
+  invoices: <><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 7h10M7 11h10M7 15h6M7 18h4"/></>,
 }
 
 function Icon({ name }) {
   return <svg viewBox="0 0 24 24" aria-hidden="true">{icons[name]}</svg>
+}
+
+class ErrorBoundary extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { error: null }
+  }
+
+  static getDerivedStateFromError(error) {
+    return { error }
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="sync-error" role="alert">
+          {this.state.error instanceof Error ? this.state.error.message : String(this.state.error)}
+        </div>
+      )
+    }
+    return this.props.children
+  }
 }
 
 const tabs = [
@@ -22,7 +51,29 @@ const tabs = [
   { id: 'tasks', label: 'Tasks & Time' },
   { id: 'notes', label: 'Notes & Ideas' },
   { id: 'trackers', label: 'Trackers' },
+  { id: 'invoices', label: 'Invoices' },
 ]
+
+function Invoices() {
+  const invoiceUrl = `${import.meta.env.BASE_URL}invoice.html`
+
+  return (
+    <section className="invoice-view">
+      <header className="invoice-header">
+        <div>
+          <p className="eyebrow">Business</p>
+          <h1>Invoices</h1>
+        </div>
+        <a href={invoiceUrl} target="_blank" rel="noopener noreferrer">Open full page</a>
+      </header>
+      <iframe
+        src={invoiceUrl}
+        title="Invoice generator"
+        style={{ width: '100%', height: 'calc(100vh - 140px)', minHeight: '720px', border: 0, display: 'block' }}
+      />
+    </section>
+  )
+}
 
 function AuthScreen() {
   const [email, setEmail] = useState('')
@@ -68,10 +119,20 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('today')
   const [session, setSession] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
-  const [tasks, setTasks] = useState([])
-  const [notes, setNotes] = useState([])
-  const [trackers, setTrackers] = useState([])
+  const [tasks, setTasks] = useLocalStorage('alexlife.tasks', [])
+  const [notes, setNotes] = useLocalStorage('alexlife.notes', [])
+  const [trackers, setTrackers] = useLocalStorage('alexlife.trackers', [])
   const [syncError, setSyncError] = useState('')
+
+  const handleEnablePush = async () => {
+  try {
+    const subscription = await enablePushNotifications();
+    console.log('PUSH SUBSCRIPTION:', JSON.stringify(subscription));
+    alert('Notifications enabled! Check console for subscription JSON.');
+  } catch (err) {
+    alert(err.message);
+  }
+};
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -96,11 +157,18 @@ export default function App() {
     return () => supabase.removeChannel(channel)
   }, [session])
 
+  useEffect(() => {
+    if (!session) return
+    const handleFocus = () => loadData()
+    window.addEventListener('focus', handleFocus)
+    return () => window.removeEventListener('focus', handleFocus)
+  }, [session])
+
   async function loadData() {
     const [taskResult, noteResult, trackerResult] = await Promise.all([
-      supabase.from('tasks').select('*').order('created_at', { ascending: true }),
-      supabase.from('notes').select('*').order('created_at', { ascending: false }),
-      supabase.from('trackers').select('*').order('created_at', { ascending: true }),
+      supabase.from('tasks').select('id,user_id,title,due_date,priority,category,completed,created_at').order('created_at', { ascending: true }),
+      supabase.from('notes').select('id,user_id,content,tags,created_at').order('created_at', { ascending: false }),
+      supabase.from('trackers').select('id,user_id,name,current_value,target_value,unit,created_at').order('created_at', { ascending: true }),
     ])
     const failed = [taskResult, noteResult, trackerResult].find(result => result.error)
     if (failed) {
@@ -114,43 +182,175 @@ export default function App() {
   }
 
   async function addTask(task) {
-    const { error } = await supabase.from('tasks').insert({ ...task, user_id: session.user.id })
-    if (error) setSyncError(error.message)
+    const temporaryId = createTemporaryId('task')
+    const optimisticTask = {
+      id: temporaryId,
+      user_id: session.user.id,
+      title: task.title,
+      due_date: task.due_date ?? null,
+      priority: task.priority ?? 'Medium',
+      category: task.category ?? 'General',
+      completed: task.completed ?? false,
+      created_at: new Date().toISOString(),
+    }
+    setTasks(previous => [...previous, optimisticTask])
+
+    const { data, error } = await supabase.from('tasks').insert({
+      title: task.title,
+      due_date: task.due_date ?? null,
+      priority: task.priority ?? 'Medium',
+      category: task.category ?? 'General',
+      completed: task.completed ?? false,
+      user_id: session.user.id,
+    }).select().single()
+    if (error) {
+      setTasks(previous => previous.filter(item => item.id !== temporaryId))
+      setSyncError(error.message)
+      return
+    }
+    setTasks(previous => previous.map(item => item.id === temporaryId ? data : item))
   }
 
   async function updateTask(id, patch) {
-    const { error } = await supabase.from('tasks').update(patch).eq('id', id)
-    if (error) setSyncError(error.message)
+    const allowed = ['title', 'due_date', 'priority', 'category', 'completed']
+    const update = Object.fromEntries(Object.entries(patch).filter(([key]) => allowed.includes(key)))
+    const previousTask = tasks.find(task => task.id === id)
+    setTasks(previous => previous.map(task => task.id === id ? { ...task, ...update } : task))
+    const { data, error } = await supabase.from('tasks').update(update).eq('id', id).select().single()
+    if (error) {
+      setTasks(previous => previous.map(task => task.id === id ? previousTask : task))
+      setSyncError(error.message)
+      return
+    }
+    setTasks(previous => previous.map(task => task.id === id ? data : task))
   }
 
   async function deleteTask(id) {
+    const previousIndex = tasks.findIndex(task => task.id === id)
+    const previousTask = tasks[previousIndex]
+    setTasks(previous => previous.filter(task => task.id !== id))
     const { error } = await supabase.from('tasks').delete().eq('id', id)
-    if (error) setSyncError(error.message)
+    if (error) {
+      setTasks(previous => {
+        if (previousIndex < 0) return previous
+        const restored = [...previous]
+        restored.splice(previousIndex, 0, previousTask)
+        return restored
+      })
+      setSyncError(error.message)
+    }
   }
 
   async function addNote(note) {
-    const { error } = await supabase.from('notes').insert({ ...note, user_id: session.user.id })
-    if (error) setSyncError(error.message)
+    const temporaryId = createTemporaryId('note')
+    const optimisticNote = {
+      id: temporaryId,
+      user_id: session.user.id,
+      content: note.content,
+      tags: note.tags ?? [],
+      created_at: new Date().toISOString(),
+    }
+    setNotes(previous => [optimisticNote, ...previous])
+
+    const { data, error } = await supabase.from('notes').insert({
+      content: note.content,
+      tags: note.tags ?? [],
+      user_id: session.user.id,
+    }).select().single()
+    if (error) {
+      setNotes(previous => previous.filter(item => item.id !== temporaryId))
+      setSyncError(error.message)
+      return
+    }
+    setNotes(previous => previous.map(item => item.id === temporaryId ? data : item))
+  }
+
+  async function updateNote(id, patch) {
+    const allowed = ['content', 'tags']
+    const update = Object.fromEntries(Object.entries(patch).filter(([key]) => allowed.includes(key)))
+    const previousNote = notes.find(note => note.id === id)
+    setNotes(previous => previous.map(note => note.id === id ? { ...note, ...update } : note))
+    const { data, error } = await supabase.from('notes').update(update).eq('id', id).select().single()
+    if (error) {
+      setNotes(previous => previous.map(note => note.id === id ? previousNote : note))
+      setSyncError(error.message)
+      return
+    }
+    setNotes(previous => previous.map(note => note.id === id ? data : note))
   }
 
   async function deleteNote(id) {
+    const previousIndex = notes.findIndex(note => note.id === id)
+    const previousNote = notes[previousIndex]
+    setNotes(previous => previous.filter(note => note.id !== id))
     const { error } = await supabase.from('notes').delete().eq('id', id)
-    if (error) setSyncError(error.message)
+    if (error) {
+      setNotes(previous => {
+        if (previousIndex < 0) return previous
+        const restored = [...previous]
+        restored.splice(previousIndex, 0, previousNote)
+        return restored
+      })
+      setSyncError(error.message)
+    }
   }
 
   async function addTracker(tracker) {
-    const { error } = await supabase.from('trackers').insert({ ...tracker, user_id: session.user.id })
-    if (error) setSyncError(error.message)
+    const temporaryId = createTemporaryId('tracker')
+    const optimisticTracker = {
+      id: temporaryId,
+      user_id: session.user.id,
+      name: tracker.name,
+      current_value: tracker.current_value ?? 0,
+      target_value: tracker.target_value ?? 1,
+      unit: tracker.unit ?? 'times',
+      created_at: new Date().toISOString(),
+    }
+    setTrackers(previous => [...previous, optimisticTracker])
+
+    const { data, error } = await supabase.from('trackers').insert({
+      name: tracker.name,
+      current_value: tracker.current_value ?? 0,
+      target_value: tracker.target_value ?? 1,
+      unit: tracker.unit ?? 'times',
+      user_id: session.user.id,
+    }).select().single()
+    if (error) {
+      setTrackers(previous => previous.filter(item => item.id !== temporaryId))
+      setSyncError(error.message)
+      return
+    }
+    setTrackers(previous => previous.map(item => item.id === temporaryId ? data : item))
   }
 
   async function updateTracker(id, patch) {
-    const { error } = await supabase.from('trackers').update(patch).eq('id', id)
-    if (error) setSyncError(error.message)
+    const allowed = ['name', 'current_value', 'target_value', 'unit']
+    const update = Object.fromEntries(Object.entries(patch).filter(([key]) => allowed.includes(key)))
+    const previousTracker = trackers.find(tracker => tracker.id === id)
+    setTrackers(previous => previous.map(tracker => tracker.id === id ? { ...tracker, ...update } : tracker))
+    const { data, error } = await supabase.from('trackers').update(update).eq('id', id).select().single()
+    if (error) {
+      setTrackers(previous => previous.map(tracker => tracker.id === id ? previousTracker : tracker))
+      setSyncError(error.message)
+      return
+    }
+    setTrackers(previous => previous.map(tracker => tracker.id === id ? data : tracker))
   }
 
   async function deleteTracker(id) {
+    const previousIndex = trackers.findIndex(tracker => tracker.id === id)
+    const previousTracker = trackers[previousIndex]
+    setTrackers(previous => previous.filter(tracker => tracker.id !== id))
     const { error } = await supabase.from('trackers').delete().eq('id', id)
-    if (error) setSyncError(error.message)
+    if (error) {
+      setTrackers(previous => {
+        if (previousIndex < 0) return previous
+        const restored = [...previous]
+        restored.splice(previousIndex, 0, previousTracker)
+        return restored
+      })
+      setSyncError(error.message)
+    }
   }
 
   if (authLoading) return <div className="auth-shell"><div className="auth-loading">Loading...</div></div>
@@ -170,16 +370,22 @@ export default function App() {
         <div className="sidebar-footer">
           <div className="avatar">CN</div>
           <div><strong>Calvin</strong><small>Personal space</small></div>
+          <button onClick={handleEnablePush} title="Enable Check-ins">🔔</button>
           <button className="logout-button" onClick={() => supabase.auth.signOut()} aria-label="Sign out">↗</button>
         </div>
       </aside>
 
+
       <main className="main-content">
+        <button onClick={handleEnablePush}>Enable Check-ins</button>
         {syncError && <div className="sync-error">{syncError}</div>}
-        {activeTab === 'today' && <Today tasks={tasks} addTask={addTask} updateTask={updateTask} />}
-        {activeTab === 'tasks' && <Tasks tasks={tasks} addTask={addTask} updateTask={updateTask} deleteTask={deleteTask} />}
-        {activeTab === 'notes' && <Notes notes={notes} addNote={addNote} deleteNote={deleteNote} />}
-        {activeTab === 'trackers' && <Trackers trackers={trackers} addTracker={addTracker} updateTracker={updateTracker} deleteTracker={deleteTracker} />}
+        <ErrorBoundary key={activeTab}>
+          {activeTab === 'today' && <Today tasks={tasks} addTask={addTask} updateTask={updateTask} />}
+          {activeTab === 'tasks' && <Tasks tasks={tasks} addTask={addTask} updateTask={updateTask} deleteTask={deleteTask} />}
+          {activeTab === 'notes' && <Notes notes={notes} addNote={addNote} deleteNote={deleteNote} />}
+          {activeTab === 'trackers' && <Trackers trackers={trackers} addTracker={addTracker} updateTracker={updateTracker} deleteTracker={deleteTracker} />}
+          {activeTab === 'invoices' && <Invoices />}
+        </ErrorBoundary>
       </main>
 
       <nav className="bottom-nav" aria-label="Mobile navigation">

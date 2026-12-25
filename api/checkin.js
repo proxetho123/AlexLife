@@ -7,7 +7,7 @@ export default async function handler(req, res) {
   }
 
   webpush.setVapidDetails(
-    'mailto:you@example.com',
+    'mailto:calvin.nntp@gmail.com',
     process.env.VITE_VAPID_PUBLIC_KEY,
     process.env.VAPID_PRIVATE_KEY
   );

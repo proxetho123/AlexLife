@@ -8,12 +8,12 @@ export function Trackers({ trackers, addTracker: onAddTracker, updateTracker, de
   function addTracker(event) {
     event.preventDefault()
     if (!name.trim()) return
-    onAddTracker({ name: name.trim(), value: 0, target: Number(target) || 1, unit: unit.trim() || 'times', color: '#9bc8ff' })
+    onAddTracker({ name: name.trim(), current_value: 0, target_value: Number(target) || 1, unit: unit.trim() || 'times' })
     setName(''); setUnit(''); setTarget(10)
   }
 
   function updateValue(id, value) {
-    updateTracker(id, { value: Math.max(0, Number(value) || 0) })
+    updateTracker(id, { current_value: Math.max(0, Number(value) || 0) })
   }
 
   return (
@@ -28,12 +28,14 @@ export function Trackers({ trackers, addTracker: onAddTracker, updateTracker, de
         </form>
         <div className="tracker-grid">
           {trackers.map(tracker => {
-            const percent = Math.min(100, Math.round(tracker.value / tracker.target * 100))
+            const percent = tracker.target_value
+              ? Math.min(100, Math.round(tracker.current_value / tracker.target_value * 100))
+              : 0
             return (
               <article className="tracker-card" key={tracker.id}>
-                <div className="tracker-top"><div><p>{tracker.name}</p><strong>{tracker.value} <span>/ {tracker.target} {tracker.unit}</span></strong></div><button onClick={() => deleteTracker(tracker.id)} aria-label={`Delete ${tracker.name}`}>×</button></div>
-                <div className="progress"><span style={{ width: `${percent}%`, background: tracker.color }} /></div>
-                <div className="tracker-actions"><span>{percent}% complete</span><input type="number" min="0" value={tracker.value} onChange={e => updateValue(tracker.id, e.target.value)} aria-label={`Update ${tracker.name}`} /></div>
+                <div className="tracker-top"><div><p>{tracker.name}</p><strong>{tracker.current_value} <span>/ {tracker.target_value} {tracker.unit}</span></strong></div><button onClick={() => deleteTracker(tracker.id)} aria-label={`Delete ${tracker.name}`}>×</button></div>
+                <div className="progress"><span style={{ width: `${percent}%`, background: '#9bc8ff' }} /></div>
+                <div className="tracker-actions"><span>{percent}% complete</span><input type="number" min="0" value={tracker.current_value} onChange={e => updateValue(tracker.id, e.target.value)} aria-label={`Update ${tracker.name}`} /></div>
               </article>
             )
           })}
