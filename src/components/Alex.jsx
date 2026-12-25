@@ -187,11 +187,11 @@ export default function Alex() {
     }
   }
 
-  return (
+    return (
     <div
       style={{
         ...styles.wrapper,
-        height: isMobile ? 'calc(100dvh - 68px - env(safe-area-inset-bottom))' : 'calc(100vh - 24px)',
+        height: isMobile ? 'calc(100dvh - 68px - env(safe-area-inset-bottom))' : '100dvh',
         padding: isMobile ? '0' : '12px',
         gap: isMobile ? '0' : '12px',
       }}
