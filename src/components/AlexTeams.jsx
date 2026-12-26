@@ -50,7 +50,7 @@ const MODEL_OPTIONS = [
   { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
   { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
   { id: 'openrouter-free', label: 'OpenRouter Free' },
-  { id: 'nemotron-3.5-super-vl', label: 'Nemotron 3.5 Super VL' },
+  { id: 'nvidia-nemotron-3.5-super-vl', label: 'Nemotron 3.5 Super VL' },
 ];
 
 function uid(prefix) {
@@ -78,7 +78,10 @@ function loadDepartments() {
           ...d,
           teams: (d.teams || []).map((t) => ({
             ...t,
-            members: t.members ?? t.specialists ?? [],
+            members: (t.members ?? t.specialists ?? []).map((m) => ({
+              ...m,
+              model: m.model === 'nemotron-3.5-super-vl' ? 'nvidia-nemotron-3.5-super-vl' : m.model,
+            })),
           })),
         }));
       }
@@ -109,7 +112,6 @@ function loadThreadsStore() {
     // ignore corrupted storage
   }
 
-  // Migrate legacy flat message map if present
   try {
     const legacyRaw = localStorage.getItem(LEGACY_CHATS_KEY);
     if (legacyRaw) {
@@ -155,9 +157,10 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
   const [activeDeptId, setActiveDeptId] = useState(null);
   const [activeTeamId, setActiveTeamId] = useState(null);
 
-  // 'members' | 'team-chat' | 'member-chat'
+  // 'members' | 'chat'
   const [teamView, setTeamView] = useState('members');
-  const [activeMemberId, setActiveMemberId] = useState(null);
+  // 'team' or a member id
+  const [chatTarget, setChatTarget] = useState('team');
   const [showHistory, setShowHistory] = useState(false);
 
   // Create forms
@@ -202,14 +205,16 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
   const activeDept = departments.find((d) => d.id === activeDeptId) ?? null;
   const activeTeam = activeDept?.teams?.find((t) => t.id === activeTeamId) ?? null;
   const activeMembers = activeTeam?.members || [];
-  const activeMember = activeMembers.find((m) => m.id === activeMemberId) ?? null;
+  const isTeamRoom = chatTarget === 'team' || !activeMembers.some((m) => m.id === chatTarget);
+  const activeMember = !isTeamRoom
+    ? activeMembers.find((m) => m.id === chatTarget) ?? null
+    : null;
 
-  const currentChatKey =
-    teamView === 'member-chat' && activeMember
-      ? `member:${activeMember.id}`
-      : activeTeam
+  const currentChatKey = activeTeam
+    ? isTeamRoom
       ? `team:${activeTeam.id}`
-      : null;
+      : `member:${activeMember.id}`
+    : null;
 
   const roomBucket = currentChatKey ? threadsStore[currentChatKey] : null;
   const roomThreads = roomBucket?.threads || [];
@@ -224,12 +229,11 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
   }, [activeTeamId, activeMembers.length, selectedStartMemberId]);
 
   useEffect(() => {
-    if (teamView === 'team-chat' || teamView === 'member-chat') {
+    if (teamView === 'chat') {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [activeMessages.length, loading, pendingHandoff, teamView, activeMemberId, activeThread?.id]);
+  }, [activeMessages.length, loading, pendingHandoff, teamView, chatTarget, activeThread?.id]);
 
-  // --- Thread / History helpers ---
   function ensureBucket(prev, roomKey) {
     const existing = prev[roomKey];
     if (existing && Array.isArray(existing.threads) && existing.threads.length > 0) {
@@ -333,18 +337,14 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     });
   }
 
-  // --- Department handlers ---
   function handleCreateDept(e) {
     e.preventDefault();
     const name = deptName.trim();
     if (!name) return;
-    const next = {
-      id: uid('dept'),
-      name,
-      description: deptDesc.trim() || 'Custom department',
-      teams: [],
-    };
-    setDepartments((prev) => [...prev, next]);
+    setDepartments((prev) => [
+      ...prev,
+      { id: uid('dept'), name, description: deptDesc.trim() || 'Custom department', teams: [] },
+    ]);
     setDeptName('');
     setDeptDesc('');
     setShowDeptForm(false);
@@ -356,26 +356,27 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     if (activeDeptId === deptId) {
       setActiveDeptId(null);
       setActiveTeamId(null);
-      setActiveMemberId(null);
       setTeamView('members');
+      setChatTarget('team');
     }
   }
 
-  // --- Team handlers ---
   function handleCreateTeam(e) {
     e.preventDefault();
     const name = teamName.trim();
     if (!name || !activeDept) return;
     const newTeamId = uid('team');
-    const nextTeam = {
-      id: newTeamId,
-      name,
-      description: teamDesc.trim() || 'Focused team',
-      members: [],
-    };
     setDepartments((prev) =>
       prev.map((d) =>
-        d.id === activeDept.id ? { ...d, teams: [...d.teams, nextTeam] } : d
+        d.id === activeDept.id
+          ? {
+              ...d,
+              teams: [
+                ...d.teams,
+                { id: newTeamId, name, description: teamDesc.trim() || 'Focused team', members: [] },
+              ],
+            }
+          : d
       )
     );
     const initialThread = createThread('Thread 1');
@@ -393,19 +394,16 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     if (!activeDept) return;
     setDepartments((prev) =>
       prev.map((d) =>
-        d.id === activeDept.id
-          ? { ...d, teams: d.teams.filter((t) => t.id !== teamId) }
-          : d
+        d.id === activeDept.id ? { ...d, teams: d.teams.filter((t) => t.id !== teamId) } : d
       )
     );
     if (activeTeamId === teamId) {
       setActiveTeamId(null);
-      setActiveMemberId(null);
       setTeamView('members');
+      setChatTarget('team');
     }
   }
 
-  // --- Member handlers ---
   function handleCreateMember(e) {
     e.preventDefault();
     const name = memberName.trim();
@@ -425,9 +423,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
           : {
               ...d,
               teams: d.teams.map((t) =>
-                t.id !== activeTeam.id
-                  ? t
-                  : { ...t, members: [...(t.members || []), nextMember] }
+                t.id !== activeTeam.id ? t : { ...t, members: [...(t.members || []), nextMember] }
               ),
             }
       )
@@ -460,21 +456,19 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             }
       )
     );
-    if (activeMemberId === memberId) {
-      setActiveMemberId(null);
-      setTeamView('members');
-    }
+    if (chatTarget === memberId) setChatTarget('team');
   }
 
   function handleGoBack() {
     setPendingHandoff(null);
-    if (teamView === 'member-chat') {
-      setActiveMemberId(null);
+    if (activeTeam && teamView === 'chat') {
       setTeamView('members');
+      setShowHistory(false);
     } else if (activeTeam) {
       setActiveTeamId(null);
       setShowMemberForm(false);
       setTeamView('members');
+      setChatTarget('team');
     } else if (activeDept) {
       setActiveDeptId(null);
       setShowTeamForm(false);
@@ -491,9 +485,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
   async function callMemberApi(member, promptText, history) {
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData?.session?.access_token;
-    if (!accessToken) {
-      throw new Error('Session expired. Please sign in again.');
-    }
+    if (!accessToken) throw new Error('Session expired. Please sign in again.');
 
     const recentMessages = history.slice(-6).map((m) => ({
       role: m.role === 'user' ? 'user' : 'assistant',
@@ -519,12 +511,9 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     });
 
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data.error || 'Request failed.');
-    }
-    const rawReply = data.reply || 'No reply returned.';
+    if (!res.ok) throw new Error(data.error || 'Request failed.');
     return {
-      reply: stripSpeakerPrefix(rawReply, member.name),
+      reply: stripSpeakerPrefix(data.reply || 'No reply returned.', member.name),
       model: data.model || member.model || 'Auto Fallback',
     };
   }
@@ -536,8 +525,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
 
     const bucket = ensureBucket(threadsStore, currentChatKey);
     const threadId = bucket.activeThreadId || bucket.threads[0].id;
-    const currentThread = bucket.threads.find((t) => t.id === threadId);
-    const baseHistory = currentThread?.messages || [];
+    const baseHistory = bucket.threads.find((t) => t.id === threadId)?.messages || [];
 
     const userMsg = {
       id: uid('msg'),
@@ -601,7 +589,6 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
       const nextMember = getNextMember(targetMember.id);
       const updatedHistory = [...historySnapshot, aiMsg];
       const maxAllowedHops = Math.min(activeMembers.length - 1, MAX_AUTO_HOPS);
-
       if (!nextMember) return;
 
       const handoffPrompt = `Context from the previous team note:\n${reply}\n\nGive your perspective as ${nextMember.name} (${nextMember.role}) in one speaker voice.`;
@@ -641,8 +628,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     const teamChatKey = `team:${activeTeam.id}`;
     const bucket = ensureBucket(threadsStore, teamChatKey);
     const threadId = bucket.activeThreadId || bucket.threads[0].id;
-    const currentThread = bucket.threads.find((t) => t.id === threadId);
-    const baseHistory = currentThread?.messages || [];
+    const baseHistory = bucket.threads.find((t) => t.id === threadId)?.messages || [];
 
     const startMember =
       activeMembers.find((m) => m.id === selectedStartMemberId) || activeMembers[0];
@@ -654,12 +640,10 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
       content: text,
       createdAt: new Date().toISOString(),
     };
-
     const historySnapshot = [...baseHistory, userMsg];
     setChatInput('');
     setPendingHandoff(null);
     appendMessageToThread(teamChatKey, threadId, userMsg);
-
     await runTeamMemberTurn(startMember, text, 0, historySnapshot, threadId);
   }
 
@@ -676,54 +660,6 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
       pendingHandoff.hopsDone,
       pendingHandoff.historySnapshot || activeMessages,
       pendingHandoff.threadId || activeThread?.id
-    );
-  }
-
-  function renderHistoryDrawer() {
-    if (!showHistory) return null;
-    return (
-      <aside style={styles.historyDrawer} aria-label="Chat history">
-        <div style={styles.historyHeader}>
-          <span style={styles.historyTitle}>Chat History</span>
-          <button type="button" onClick={handleNewThread} style={styles.newThreadBtn}>
-            + New
-          </button>
-        </div>
-        <div style={styles.threadList}>
-          {roomThreads.map((t) => {
-            const isCurrent = t.id === activeThread?.id;
-            return (
-              <div
-                key={t.id}
-                onClick={() => handleSelectThread(t.id)}
-                style={{
-                  ...styles.threadItem,
-                  ...(isCurrent ? styles.threadItemActive : {}),
-                }}
-              >
-                <div style={styles.threadMain}>
-                  <div style={styles.threadTitle}>{t.title || 'Untitled'}</div>
-                  <div style={styles.threadMeta}>
-                    {t.messages.length} msg · {formatThreadDate(t.updatedAt)}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleDeleteThread(t.id);
-                  }}
-                  style={styles.threadDeleteBtn}
-                  title="Delete thread"
-                  aria-label="Delete thread"
-                >
-                  ×
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </aside>
     );
   }
 
@@ -747,8 +683,8 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
               onClick={() => {
                 setActiveDeptId(null);
                 setActiveTeamId(null);
-                setActiveMemberId(null);
                 setTeamView('members');
+                setChatTarget('team');
                 setPendingHandoff(null);
               }}
               style={{
@@ -765,8 +701,8 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                   type="button"
                   onClick={() => {
                     setActiveTeamId(null);
-                    setActiveMemberId(null);
                     setTeamView('members');
+                    setChatTarget('team');
                     setPendingHandoff(null);
                   }}
                   style={{
@@ -784,42 +720,33 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                 <button
                   type="button"
                   onClick={() => {
-                    setActiveMemberId(null);
                     setTeamView('members');
                     setPendingHandoff(null);
                   }}
                   style={{
                     ...styles.crumbBtn,
-                    color: teamView !== 'member-chat' ? 'var(--accent-warm, #c97a40)' : 'var(--muted, #a39787)',
+                    color: teamView === 'members' ? 'var(--accent-warm, #c97a40)' : 'var(--muted, #a39787)',
                   }}
                 >
                   {activeTeam.name}
                 </button>
               </>
             )}
-            {teamView === 'member-chat' && activeMember && (
+            {activeTeam && teamView === 'chat' && (
               <>
                 <span style={styles.crumbSep}>/</span>
                 <span style={{ ...styles.crumbBtn, color: 'var(--accent-warm, #c97a40)' }}>
-                  {activeMember.name}
+                  {isTeamRoom ? 'Team Chat' : activeMember?.name}
                 </span>
               </>
             )}
           </div>
 
           <h1 style={styles.title}>
-            {teamView === 'member-chat' && activeMember
-              ? activeMember.name
-              : activeTeam
-              ? activeTeam.name
-              : activeDept
-              ? activeDept.name
-              : 'Departments'}
+            {activeTeam ? activeTeam.name : activeDept ? activeDept.name : 'Departments'}
           </h1>
           <p style={styles.subtitle}>
-            {teamView === 'member-chat' && activeMember
-              ? `${activeMember.role} · Private 1-on-1 chat`
-              : activeTeam
+            {activeTeam
               ? activeTeam.description
               : activeDept
               ? activeDept.description
@@ -851,46 +778,26 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
               {showTeamForm ? 'Cancel' : '+ Create Team'}
             </button>
           )}
-          {activeTeam && (
+          {activeTeam && teamView === 'members' && (
             <>
-              <div style={styles.segmented}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveMemberId(null);
-                    setTeamView('members');
-                    setPendingHandoff(null);
-                  }}
-                  style={{
-                    ...styles.segBtn,
-                    ...(teamView === 'members' ? styles.segBtnActive : {}),
-                  }}
-                >
-                  Members ({activeMembers.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveMemberId(null);
-                    setTeamView('team-chat');
-                  }}
-                  style={{
-                    ...styles.segBtn,
-                    ...(teamView === 'team-chat' ? styles.segBtnActive : {}),
-                  }}
-                >
-                  Team Chat
-                </button>
-              </div>
-              {teamView === 'members' && (
-                <button
-                  type="button"
-                  onClick={() => setShowMemberForm((v) => !v)}
-                  style={styles.primaryBtn}
-                >
-                  {showMemberForm ? 'Cancel' : '+ Add Member'}
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setChatTarget('team');
+                  setTeamView('chat');
+                  setPendingHandoff(null);
+                }}
+                style={styles.secondaryBtn}
+              >
+                Chat Box
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowMemberForm((v) => !v)}
+                style={styles.primaryBtn}
+              >
+                {showMemberForm ? 'Cancel' : '+ Add Member'}
+              </button>
             </>
           )}
         </div>
@@ -922,16 +829,9 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
 
           <div style={styles.grid}>
             {departments.map((dept) => {
-              const totalMembers = dept.teams.reduce(
-                (sum, t) => sum + ((t.members || []).length),
-                0
-              );
+              const totalMembers = dept.teams.reduce((sum, t) => sum + (t.members || []).length, 0);
               return (
-                <div
-                  key={dept.id}
-                  onClick={() => setActiveDeptId(dept.id)}
-                  style={styles.card}
-                >
+                <div key={dept.id} onClick={() => setActiveDeptId(dept.id)} style={styles.card}>
                   <div style={styles.cardTop}>
                     <h2 style={styles.cardTitle}>{dept.name}</h2>
                     <button
@@ -997,6 +897,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                     onClick={() => {
                       setActiveTeamId(team.id);
                       setTeamView('members');
+                      setChatTarget('team');
                     }}
                     style={styles.card}
                   >
@@ -1021,11 +922,12 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                         onClick={(e) => {
                           e.stopPropagation();
                           setActiveTeamId(team.id);
-                          setTeamView('team-chat');
+                          setChatTarget('team');
+                          setTeamView('chat');
                         }}
                         style={styles.chatQuickBtn}
                       >
-                        Team Chat →
+                        Chat Box →
                       </button>
                     </div>
                   </div>
@@ -1111,8 +1013,8 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                     <button
                       type="button"
                       onClick={() => {
-                        setActiveMemberId(member.id);
-                        setTeamView('member-chat');
+                        setChatTarget(member.id);
+                        setTeamView('chat');
                         setPendingHandoff(null);
                       }}
                       style={styles.chatQuickBtn}
@@ -1127,270 +1029,261 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         </>
       )}
 
-      {/* LEVEL 3B: PRIVATE 1-ON-1 MEMBER CHAT */}
-      {activeDept && activeTeam && teamView === 'member-chat' && activeMember && (
-        <div style={styles.chatShell}>
-          <div style={styles.chatControlBar}>
-            <div style={styles.controlGroup}>
-              <button
-                type="button"
-                onClick={() => setShowHistory((v) => !v)}
-                style={{
-                  ...styles.historyToggleBtn,
-                  ...(showHistory ? styles.historyToggleActive : {}),
-                }}
-              >
-                {showHistory ? 'Hide History' : 'History'} ({roomThreads.length || 1})
-              </button>
-              <span style={styles.modelBadge}>
-                {MODEL_OPTIONS.find((m) => m.id === activeMember.model)?.label || activeMember.model}
-              </span>
-              <span style={styles.controlLabel}>Direct chat with {activeMember.name}</span>
-            </div>
-            <div style={styles.controlGroup}>
-              <button type="button" onClick={handleNewThread} style={styles.clearBtn}>
-                + New Thread
-              </button>
-              {activeMessages.length > 0 && (
-                <button type="button" onClick={handleClearActiveThread} style={styles.clearBtn}>
-                  Clear Chat
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div style={styles.chatBody}>
-            {renderHistoryDrawer()}
-            <div style={styles.messages}>
-              {activeMessages.length === 0 ? (
-                <div style={styles.emptyChat}>
-                  Private 1-on-1 chat with <strong>{activeMember.name}</strong> ({activeMember.role}). Messages here stay separate from the shared Team Chat.
-                </div>
-              ) : (
-                activeMessages.map((msg) => (
-                  <div
-                    key={msg.id}
-                    style={{
-                      ...styles.bubble,
-                      ...(msg.role === 'user' ? styles.userBubble : styles.aiBubble),
-                    }}
-                  >
-                    {msg.role !== 'user' && (
-                      <div style={styles.senderHeader}>
-                        <strong style={{ color: '#f4efe6' }}>{msg.senderName}</strong>
-                        {msg.senderRole && <span style={styles.senderRole}>· {msg.senderRole}</span>}
-                      </div>
-                    )}
-                    <div style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>
-                    <div style={styles.msgMeta}>
-                      {msg.model && <span>{msg.model} · </span>}
-                      <span>{formatTime(msg.createdAt)}</span>
-                    </div>
-                  </div>
-                ))
-              )}
-              {loading && (
-                <div style={{ ...styles.bubble, ...styles.aiBubble, opacity: 0.7 }}>
-                  {activeMember.name} is thinking…
-                </div>
-              )}
-              <div ref={bottomRef} />
-            </div>
-          </div>
-
-          <form onSubmit={handleSendMemberMessage} style={styles.inputBar}>
-            <input
-              type="text"
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
-              placeholder={`Message ${activeMember.name}...`}
-              style={styles.chatInput}
-              disabled={loading}
-            />
+      {/* LEVEL 3B: CHAT WORKSPACE (ROSTER LEFT, CHAT BOX + HISTORY RIGHT) */}
+      {activeDept && activeTeam && teamView === 'chat' && (
+        <div style={styles.workspaceShell}>
+          {/* Left: Team Chat pinned on top, Members listed below */}
+          <aside style={styles.rosterPane} aria-label="Team chats and members">
             <button
-              type="submit"
-              disabled={loading || !chatInput.trim()}
-              style={styles.primaryBtn}
+              type="button"
+              onClick={() => {
+                setChatTarget('team');
+                setPendingHandoff(null);
+              }}
+              style={{
+                ...styles.pinnedTeamBtn,
+                ...(isTeamRoom ? styles.rosterItemActive : {}),
+              }}
             >
-              Send
+              <div style={styles.rosterName}>Team Chat</div>
+              <div style={styles.rosterSub}>{activeTeam.name} · {activeMembers.length} members</div>
             </button>
-          </form>
-        </div>
-      )}
 
-      {/* LEVEL 3C: SHARED TEAM CHAT ROOM */}
-      {activeDept && activeTeam && teamView === 'team-chat' && (
-        <div style={styles.chatShell}>
-          <div style={styles.chatControlBar}>
-            <div style={styles.controlGroup}>
-              <button
-                type="button"
-                onClick={() => setShowHistory((v) => !v)}
-                style={{
-                  ...styles.historyToggleBtn,
-                  ...(showHistory ? styles.historyToggleActive : {}),
-                }}
-              >
-                {showHistory ? 'Hide History' : 'History'} ({roomThreads.length || 1})
-              </button>
-              <span style={styles.controlLabel}>In room:</span>
+            <div style={styles.rosterLabel}>Members</div>
+            <div style={styles.rosterList}>
               {activeMembers.length === 0 ? (
-                <span style={{ ...styles.controlLabel, color: '#e8a18e' }}>No members yet</span>
+                <div style={styles.rosterEmpty}>No members yet</div>
               ) : (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
-                  {activeMembers.map((m) => (
-                    <span key={m.id} style={styles.badge}>
-                      {m.name}
-                    </span>
-                  ))}
-                </div>
+                activeMembers.map((member) => {
+                  const active = !isTeamRoom && activeMember?.id === member.id;
+                  return (
+                    <button
+                      key={member.id}
+                      type="button"
+                      onClick={() => {
+                        setChatTarget(member.id);
+                        setPendingHandoff(null);
+                      }}
+                      style={{
+                        ...styles.rosterItem,
+                        ...(active ? styles.rosterItemActive : {}),
+                      }}
+                    >
+                      <div style={styles.rosterName}>{member.name}</div>
+                      <div style={styles.rosterSub}>{member.role}</div>
+                    </button>
+                  );
+                })
               )}
             </div>
+          </aside>
 
-            <div style={styles.controlGroup}>
-              <span style={styles.controlLabel}>Start with:</span>
-              <select
-                value={selectedStartMemberId}
-                onChange={(e) => setSelectedStartMemberId(e.target.value)}
-                style={styles.controlSelect}
-                disabled={activeMembers.length === 0}
-              >
-                {activeMembers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-
-              <label
-                style={styles.toggleLabel}
-                title="When OFF, you must approve every handoff before the next member runs."
-              >
-                <input
-                  type="checkbox"
-                  checked={autoRelay}
-                  onChange={(e) => setAutoRelay(e.target.checked)}
-                  style={{ accentColor: '#c97a40', cursor: 'pointer' }}
-                />
-                <span>
-                  Auto-Relay: <strong>{autoRelay ? `ON (max ${MAX_AUTO_HOPS} hops)` : 'OFF (Ask my approval)'}</strong>
+          {/* Right: Chat Box + Control Bar (History & + New Thread on the right) */}
+          <div style={styles.chatMain}>
+            <div style={styles.chatControlBar}>
+              <div style={styles.controlGroup}>
+                <span style={styles.modelBadge}>
+                  {isTeamRoom
+                    ? 'Team Chat'
+                    : MODEL_OPTIONS.find((m) => m.id === activeMember?.model)?.label || activeMember?.model}
                 </span>
-              </label>
+                <span style={styles.controlLabel}>
+                  {isTeamRoom
+                    ? `${activeMembers.length} members in room`
+                    : `${activeMember?.name} · 1-on-1`}
+                </span>
+                {isTeamRoom && activeMembers.length > 0 && (
+                  <>
+                    <span style={styles.controlLabel}>Start:</span>
+                    <select
+                      value={selectedStartMemberId}
+                      onChange={(e) => setSelectedStartMemberId(e.target.value)}
+                      style={styles.controlSelect}
+                    >
+                      {activeMembers.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                    <label style={styles.toggleLabel}>
+                      <input
+                        type="checkbox"
+                        checked={autoRelay}
+                        onChange={(e) => setAutoRelay(e.target.checked)}
+                        style={{ accentColor: '#c97a40', cursor: 'pointer' }}
+                      />
+                      <span>Auto-Relay: <strong>{autoRelay ? `ON (${MAX_AUTO_HOPS})` : 'OFF'}</strong></span>
+                    </label>
+                  </>
+                )}
+              </div>
 
-              <button type="button" onClick={handleNewThread} style={styles.clearBtn}>
-                + New Thread
-              </button>
-              {activeMessages.length > 0 && (
-                <button type="button" onClick={handleClearActiveThread} style={styles.clearBtn}>
-                  Clear Chat
+              <div style={styles.controlGroup}>
+                {activeMessages.length > 0 && (
+                  <button type="button" onClick={handleClearActiveThread} style={styles.clearBtn}>
+                    Clear
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowHistory((v) => !v)}
+                  style={{
+                    ...styles.historyToggleBtn,
+                    ...(showHistory ? styles.historyToggleActive : {}),
+                  }}
+                >
+                  {showHistory ? 'Hide History' : `History (${roomThreads.length || 1})`}
                 </button>
-              )}
+                <button type="button" onClick={handleNewThread} style={styles.newThreadBtn}>
+                  + New Thread
+                </button>
+              </div>
             </div>
-          </div>
 
-          <div style={styles.chatBody}>
-            {renderHistoryDrawer()}
-            <div style={styles.messages}>
-              {activeMessages.length === 0 ? (
-                <div style={styles.emptyChat}>
-                  {activeMembers.length === 0
-                    ? 'Add members in the Members tab—they are automatically added to this Team Chat.'
-                    : autoRelay
-                    ? `Auto-Relay is ON. Your message goes to ${activeMembers.find((m) => m.id === selectedStartMemberId)?.name || 'the first member'}, then chains automatically.`
-                    : 'Approval mode is ON (quota-safe). Send a message to start—you will approve before any member hands off to another.'}
-                </div>
-              ) : (
-                activeMessages.map((msg) => (
-                  <div
-                    key={msg.id}
-                    style={{
-                      ...styles.bubble,
-                      ...(msg.role === 'user' ? styles.userBubble : styles.aiBubble),
-                    }}
-                  >
-                    {msg.role !== 'user' && (
-                      <div style={styles.senderHeader}>
-                        <strong style={{ color: '#f4efe6' }}>{msg.senderName}</strong>
-                        {msg.senderRole && <span style={styles.senderRole}>· {msg.senderRole}</span>}
-                      </div>
-                    )}
-                    <div style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>
-                    <div style={styles.msgMeta}>
-                      {msg.model && <span>{msg.model} · </span>}
-                      <span>{formatTime(msg.createdAt)}</span>
-                    </div>
+            <div style={styles.chatBody}>
+              <div style={styles.messages}>
+                {activeMessages.length === 0 ? (
+                  <div style={styles.emptyChat}>
+                    {isTeamRoom
+                      ? activeMembers.length === 0
+                        ? 'Go back and add members—they automatically join Team Chat.'
+                        : autoRelay
+                        ? `Auto-Relay is ON. Messages start with ${activeMembers.find((m) => m.id === selectedStartMemberId)?.name || 'the first member'}.`
+                        : 'Approval mode is ON. Send a prompt and approve each handoff manually.'
+                      : `Private 1-on-1 chat with ${activeMember?.name} (${activeMember?.role}).`}
                   </div>
-                ))
+                ) : (
+                  activeMessages.map((msg) => (
+                    <div
+                      key={msg.id}
+                      style={{
+                        ...styles.bubble,
+                        ...(msg.role === 'user' ? styles.userBubble : styles.aiBubble),
+                      }}
+                    >
+                      {msg.role !== 'user' && (
+                        <div style={styles.senderHeader}>
+                          <strong style={{ color: '#f4efe6' }}>{msg.senderName}</strong>
+                          {msg.senderRole && <span style={styles.senderRole}>· {msg.senderRole}</span>}
+                        </div>
+                      )}
+                      <div style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>
+                      <div style={styles.msgMeta}>
+                        {msg.model && <span>{msg.model} · </span>}
+                        <span>{formatTime(msg.createdAt)}</span>
+                      </div>
+                    </div>
+                  ))
+                )}
+                {loading && (
+                  <div style={{ ...styles.bubble, ...styles.aiBubble, opacity: 0.7 }}>
+                    Thinking…
+                  </div>
+                )}
+                <div ref={bottomRef} />
+              </div>
+
+              {showHistory && (
+                <aside style={styles.historyDrawer} aria-label="Chat history">
+                  <div style={styles.historyHeader}>
+                    <span style={styles.historyTitle}>Threads</span>
+                  </div>
+                  <div style={styles.threadList}>
+                    {roomThreads.map((t) => {
+                      const isCurrent = t.id === activeThread?.id;
+                      return (
+                        <div
+                          key={t.id}
+                          onClick={() => handleSelectThread(t.id)}
+                          style={{
+                            ...styles.threadItem,
+                            ...(isCurrent ? styles.threadItemActive : {}),
+                          }}
+                        >
+                          <div style={styles.threadMain}>
+                            <div style={styles.threadTitle}>{t.title || 'Untitled'}</div>
+                            <div style={styles.threadMeta}>
+                              {t.messages.length} msg · {formatThreadDate(t.updatedAt)}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteThread(t.id);
+                            }}
+                            style={styles.threadDeleteBtn}
+                            title="Delete thread"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </aside>
               )}
-              {loading && (
-                <div style={{ ...styles.bubble, ...styles.aiBubble, opacity: 0.7 }}>
-                  Thinking…
+            </div>
+
+            {isTeamRoom && pendingHandoff && !loading && (
+              <div style={styles.approvalBar}>
+                <div style={styles.approvalText}>
+                  <strong>{pendingHandoff.fromMember.name}</strong> finished. Hand off to:
+                  <select
+                    value={pendingHandoff.toMemberId}
+                    onChange={(e) =>
+                      setPendingHandoff((prev) => ({ ...prev, toMemberId: e.target.value }))
+                    }
+                    style={{ ...styles.controlSelect, marginLeft: '8px' }}
+                  >
+                    {activeMembers
+                      .filter((m) => m.id !== pendingHandoff.fromMember.id)
+                      .map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name} ({m.role})
+                        </option>
+                      ))}
+                  </select>
                 </div>
-              )}
-              <div ref={bottomRef} />
-            </div>
-          </div>
-
-          {pendingHandoff && !loading && (
-            <div style={styles.approvalBar}>
-              <div style={styles.approvalText}>
-                <strong>{pendingHandoff.fromMember.name}</strong> finished. Hand off to:
-                <select
-                  value={pendingHandoff.toMemberId}
-                  onChange={(e) =>
-                    setPendingHandoff((prev) => ({ ...prev, toMemberId: e.target.value }))
-                  }
-                  style={{ ...styles.controlSelect, marginLeft: '8px' }}
-                >
-                  {activeMembers
-                    .filter((m) => m.id !== pendingHandoff.fromMember.id)
-                    .map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name} ({m.role})
-                      </option>
-                    ))}
-                </select>
+                <div style={styles.approvalActions}>
+                  <button type="button" onClick={() => setPendingHandoff(null)} style={styles.backBtn}>
+                    Stop
+                  </button>
+                  <button type="button" onClick={handleApproveHandoff} style={styles.primaryBtn}>
+                    Approve & Send →
+                  </button>
+                </div>
               </div>
-              <div style={styles.approvalActions}>
-                <button
-                  type="button"
-                  onClick={() => setPendingHandoff(null)}
-                  style={styles.backBtn}
-                >
-                  Stop
-                </button>
-                <button
-                  type="button"
-                  onClick={handleApproveHandoff}
-                  style={styles.primaryBtn}
-                >
-                  Approve & Send →
-                </button>
-              </div>
-            </div>
-          )}
+            )}
 
-          <form onSubmit={handleSendTeamMessage} style={styles.inputBar}>
-            <input
-              type="text"
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
-              placeholder={
-                activeMembers.length === 0
-                  ? 'Add a member first...'
-                  : `Message ${activeTeam.name} team room...`
-              }
-              style={styles.chatInput}
-              disabled={loading || activeMembers.length === 0}
-            />
-            <button
-              type="submit"
-              disabled={loading || !chatInput.trim() || activeMembers.length === 0}
-              style={styles.primaryBtn}
+            <form
+              onSubmit={isTeamRoom ? handleSendTeamMessage : handleSendMemberMessage}
+              style={styles.inputBar}
             >
-              Send
-            </button>
-          </form>
+              <input
+                type="text"
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                placeholder={
+                  isTeamRoom
+                    ? activeMembers.length === 0
+                      ? 'Add a member first...'
+                      : `Message ${activeTeam.name} team chat...`
+                    : `Message ${activeMember?.name}...`
+                }
+                style={styles.chatInput}
+                disabled={loading || (isTeamRoom && activeMembers.length === 0)}
+              />
+              <button
+                type="submit"
+                disabled={loading || !chatInput.trim() || (isTeamRoom && activeMembers.length === 0)}
+                style={styles.primaryBtn}
+              >
+                Send
+              </button>
+            </form>
+          </div>
         </div>
       )}
     </section>
@@ -1398,10 +1291,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
 }
 
 const styles = {
-  page: {
-    width: '100%',
-    boxSizing: 'border-box',
-  },
+  page: { width: '100%', boxSizing: 'border-box' },
   header: {
     display: 'flex',
     flexWrap: 'wrap',
@@ -1410,26 +1300,9 @@ const styles = {
     gap: '16px',
     marginBottom: '24px',
   },
-  headerLeft: {
-    flex: '1 1 280px',
-    minWidth: 0,
-  },
-  eyebrowRow: {
-    display: 'flex',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: '6px',
-    marginBottom: '7px',
-    minHeight: '16px',
-  },
-  headerActions: {
-    display: 'flex',
-    alignItems: 'center',
-    flexWrap: 'nowrap',
-    gap: '10px',
-    flexShrink: 0,
-    paddingTop: '18px',
-  },
+  headerLeft: { flex: '1 1 280px', minWidth: 0 },
+  eyebrowRow: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px', marginBottom: '7px' },
+  headerActions: { display: 'flex', alignItems: 'center', flexWrap: 'nowrap', gap: '10px', flexShrink: 0, paddingTop: '18px' },
   menuBtn: {
     padding: '2px 8px',
     borderRadius: '6px',
@@ -1451,32 +1324,17 @@ const styles = {
     cursor: 'pointer',
     whiteSpace: 'nowrap',
   },
-  segmented: {
-    display: 'inline-flex',
-    alignItems: 'center',
+  secondaryBtn: {
     height: '40px',
-    padding: '3px',
-    borderRadius: '10px',
-    border: '1px solid var(--line, rgba(232,224,210,0.14))',
-    background: 'var(--panel, #1e1915)',
-    gap: '3px',
-    boxSizing: 'border-box',
-  },
-  segBtn: {
-    height: '32px',
-    padding: '0 12px',
-    borderRadius: '7px',
-    border: 'none',
-    background: 'transparent',
-    color: 'var(--muted, #a39787)',
-    fontSize: '12px',
-    fontWeight: 600,
+    padding: '0 15px',
+    borderRadius: '9px',
+    border: '1px solid rgba(201, 122, 64, 0.45)',
+    background: 'rgba(201, 122, 64, 0.14)',
+    color: '#f4efe6',
+    fontWeight: 700,
+    fontSize: '13px',
     cursor: 'pointer',
     whiteSpace: 'nowrap',
-  },
-  segBtnActive: {
-    background: 'rgba(201, 122, 64, 0.2)',
-    color: '#f4efe6',
   },
   crumbBtn: {
     background: 'none',
@@ -1489,22 +1347,9 @@ const styles = {
     cursor: 'pointer',
     whiteSpace: 'nowrap',
   },
-  crumbSep: {
-    color: 'var(--muted, #8c8070)',
-    fontSize: '11px',
-  },
-  title: {
-    margin: 0,
-    fontSize: '32px',
-    lineHeight: 1.15,
-    letterSpacing: '-0.02em',
-    color: 'var(--text, #ede6d8)',
-  },
-  subtitle: {
-    margin: '6px 0 0',
-    fontSize: '14px',
-    color: 'var(--muted, #a39787)',
-  },
+  crumbSep: { color: 'var(--muted, #8c8070)', fontSize: '11px' },
+  title: { margin: 0, fontSize: '32px', lineHeight: 1.15, letterSpacing: '-0.02em', color: 'var(--text, #ede6d8)' },
+  subtitle: { margin: '6px 0 0', fontSize: '14px', color: 'var(--muted, #a39787)' },
   primaryBtn: {
     height: '40px',
     padding: '0 16px',
@@ -1527,11 +1372,7 @@ const styles = {
     background: 'var(--panel, #1e1915)',
     border: '1px solid var(--line, rgba(232,224,210,0.14))',
   },
-  splitRow: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-    gap: '10px',
-  },
+  splitRow: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px' },
   input: {
     width: '100%',
     padding: '10px 12px',
@@ -1553,11 +1394,7 @@ const styles = {
     fontSize: '13px',
     cursor: 'pointer',
   },
-  grid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-    gap: '14px',
-  },
+  grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '14px' },
   card: {
     padding: '18px',
     borderRadius: '14px',
@@ -1568,44 +1405,12 @@ const styles = {
     flexDirection: 'column',
     gap: '10px',
   },
-  cardTop: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: '8px',
-  },
-  cardTitle: {
-    margin: 0,
-    fontSize: '18px',
-    color: 'var(--text, #ede6d8)',
-  },
-  roleText: {
-    fontSize: '12px',
-    color: 'var(--accent-warm, #c97a40)',
-    marginTop: '3px',
-  },
-  cardDesc: {
-    margin: 0,
-    fontSize: '13px',
-    lineHeight: 1.5,
-    color: '#c7bcab',
-    flex: 1,
-  },
-  metaRow: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: '6px',
-    marginTop: '4px',
-  },
-  badge: {
-    fontSize: '11px',
-    padding: '4px 9px',
-    borderRadius: '999px',
-    background: 'rgba(232, 224, 210, 0.08)',
-    color: '#ede6d8',
-  },
+  cardTop: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' },
+  cardTitle: { margin: 0, fontSize: '18px', color: 'var(--text, #ede6d8)' },
+  roleText: { fontSize: '12px', color: 'var(--accent-warm, #c97a40)', marginTop: '3px' },
+  cardDesc: { margin: 0, fontSize: '13px', lineHeight: 1.5, color: '#c7bcab', flex: 1 },
+  metaRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px', marginTop: '4px' },
+  badge: { fontSize: '11px', padding: '4px 9px', borderRadius: '999px', background: 'rgba(232, 224, 210, 0.08)', color: '#ede6d8' },
   modelBadge: {
     fontSize: '11px',
     padding: '4px 9px',
@@ -1624,15 +1429,7 @@ const styles = {
     fontWeight: 600,
     cursor: 'pointer',
   },
-  deleteBtn: {
-    background: 'transparent',
-    border: 'none',
-    color: 'var(--muted, #8c8070)',
-    fontSize: '18px',
-    lineHeight: 1,
-    cursor: 'pointer',
-    padding: '0 4px',
-  },
+  deleteBtn: { background: 'transparent', border: 'none', color: 'var(--muted, #8c8070)', fontSize: '18px', lineHeight: 1, cursor: 'pointer', padding: '0 4px' },
   emptyCard: {
     padding: '28px',
     borderRadius: '14px',
@@ -1641,16 +1438,59 @@ const styles = {
     fontSize: '14px',
     textAlign: 'center',
   },
-  chatShell: {
+  workspaceShell: {
     display: 'flex',
-    flexDirection: 'column',
     height: 'calc(100vh - 220px)',
-    minHeight: '460px',
+    minHeight: '480px',
     borderRadius: '16px',
     background: 'var(--panel, #1e1915)',
     border: '1px solid var(--line, rgba(232,224,210,0.12))',
     overflow: 'hidden',
   },
+  rosterPane: {
+    width: '235px',
+    flexShrink: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    background: '#171310',
+    borderRight: '1px solid var(--line, rgba(232,224,210,0.12))',
+    padding: '10px',
+    gap: '8px',
+  },
+  pinnedTeamBtn: {
+    width: '100%',
+    textAlign: 'left',
+    padding: '10px 12px',
+    borderRadius: '10px',
+    border: '1px solid rgba(201, 122, 64, 0.35)',
+    background: 'rgba(201, 122, 64, 0.08)',
+    color: '#f4efe6',
+    cursor: 'pointer',
+  },
+  rosterLabel: {
+    fontSize: '10px',
+    fontWeight: 700,
+    textTransform: 'uppercase',
+    letterSpacing: '1.4px',
+    color: 'var(--muted, #8c8070)',
+    padding: '2px 4px 0',
+  },
+  rosterList: { flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px' },
+  rosterItem: {
+    width: '100%',
+    textAlign: 'left',
+    padding: '9px 11px',
+    borderRadius: '9px',
+    border: '1px solid transparent',
+    background: 'transparent',
+    color: '#c7bcab',
+    cursor: 'pointer',
+  },
+  rosterItemActive: { borderColor: 'rgba(201, 122, 64, 0.55)', background: 'rgba(201, 122, 64, 0.2)', color: '#f4efe6' },
+  rosterName: { fontSize: '13px', fontWeight: 700 },
+  rosterSub: { fontSize: '11px', color: 'var(--muted, #a39787)', marginTop: '2px' },
+  rosterEmpty: { fontSize: '12px', color: 'var(--muted, #8c8070)', padding: '8px' },
+  chatMain: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' },
   chatControlBar: {
     display: 'flex',
     flexWrap: 'wrap',
@@ -1661,11 +1501,26 @@ const styles = {
     background: '#1a1512',
     borderBottom: '1px solid var(--line, rgba(232,224,210,0.12))',
   },
-  controlGroup: {
-    display: 'flex',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: '10px',
+  controlGroup: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' },
+  controlLabel: { fontSize: '12px', color: 'var(--muted, #a39787)' },
+  controlSelect: {
+    padding: '5px 9px',
+    borderRadius: '8px',
+    border: '1px solid var(--line, rgba(232,224,210,0.16))',
+    background: '#14100d',
+    color: 'var(--text, #ede6d8)',
+    fontSize: '12px',
+  },
+  toggleLabel: { display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#c7bcab', cursor: 'pointer' },
+  clearBtn: {
+    height: '30px',
+    padding: '0 10px',
+    borderRadius: '8px',
+    border: '1px solid var(--line, rgba(232,224,210,0.14))',
+    background: 'transparent',
+    color: 'var(--muted, #a39787)',
+    fontSize: '11px',
+    cursor: 'pointer',
   },
   historyToggleBtn: {
     height: '30px',
@@ -1678,179 +1533,44 @@ const styles = {
     fontWeight: 600,
     cursor: 'pointer',
   },
-  historyToggleActive: {
-    borderColor: 'rgba(201, 122, 64, 0.55)',
-    background: 'rgba(201, 122, 64, 0.18)',
-    color: '#f4efe6',
-  },
-  controlLabel: {
-    fontSize: '12px',
-    color: 'var(--muted, #a39787)',
-  },
-  controlSelect: {
-    padding: '6px 10px',
-    borderRadius: '8px',
-    border: '1px solid var(--line, rgba(232,224,210,0.16))',
-    background: '#14100d',
-    color: 'var(--text, #ede6d8)',
-    fontSize: '12px',
-  },
-  toggleLabel: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '7px',
-    fontSize: '12px',
-    color: '#c7bcab',
-    cursor: 'pointer',
-  },
-  clearBtn: {
+  historyToggleActive: { borderColor: 'rgba(201, 122, 64, 0.55)', background: 'rgba(201, 122, 64, 0.18)', color: '#f4efe6' },
+  newThreadBtn: {
     height: '30px',
-    padding: '0 10px',
+    padding: '0 11px',
     borderRadius: '8px',
-    border: '1px solid var(--line, rgba(232,224,210,0.14))',
-    background: 'transparent',
-    color: 'var(--muted, #a39787)',
-    fontSize: '11px',
+    border: '1px solid rgba(201, 122, 64, 0.45)',
+    background: 'rgba(201, 122, 64, 0.16)',
+    color: '#f4efe6',
+    fontSize: '12px',
+    fontWeight: 600,
     cursor: 'pointer',
   },
-  chatBody: {
-    flex: 1,
-    minHeight: 0,
-    display: 'flex',
-    overflow: 'hidden',
-  },
+  chatBody: { flex: 1, minHeight: 0, display: 'flex', overflow: 'hidden' },
   historyDrawer: {
-    width: '230px',
+    width: '215px',
     flexShrink: 0,
     display: 'flex',
     flexDirection: 'column',
     background: '#171310',
-    borderRight: '1px solid var(--line, rgba(232,224,210,0.12))',
+    borderLeft: '1px solid var(--line, rgba(232,224,210,0.12))',
   },
-  historyHeader: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: '10px 12px',
-    borderBottom: '1px solid var(--line, rgba(232,224,210,0.1))',
-  },
-  historyTitle: {
-    fontSize: '11px',
-    fontWeight: 700,
-    textTransform: 'uppercase',
-    letterSpacing: '1.2px',
-    color: 'var(--muted, #a39787)',
-  },
-  newThreadBtn: {
-    padding: '3px 8px',
-    borderRadius: '6px',
-    border: '1px solid rgba(201, 122, 64, 0.45)',
-    background: 'rgba(201, 122, 64, 0.16)',
-    color: '#f4efe6',
-    fontSize: '11px',
-    fontWeight: 600,
-    cursor: 'pointer',
-  },
-  threadList: {
-    flex: 1,
-    overflowY: 'auto',
-    padding: '8px',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '4px',
-  },
-  threadItem: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: '6px',
-    padding: '8px 10px',
-    borderRadius: '9px',
-    cursor: 'pointer',
-    color: '#c7bcab',
-  },
-  threadItemActive: {
-    background: 'rgba(201, 122, 64, 0.18)',
-    color: '#f4efe6',
-  },
-  threadMain: {
-    minWidth: 0,
-    flex: 1,
-  },
-  threadTitle: {
-    fontSize: '12px',
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  threadMeta: {
-    fontSize: '10px',
-    color: 'var(--muted, #8c8070)',
-    marginTop: '2px',
-  },
-  threadDeleteBtn: {
-    background: 'transparent',
-    border: 'none',
-    color: 'var(--muted, #8c8070)',
-    fontSize: '15px',
-    lineHeight: 1,
-    cursor: 'pointer',
-    padding: '0 2px',
-  },
-  messages: {
-    flex: 1,
-    minWidth: 0,
-    overflowY: 'auto',
-    padding: '16px',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '12px',
-  },
-  emptyChat: {
-    margin: 'auto',
-    maxWidth: '420px',
-    textAlign: 'center',
-    color: 'var(--muted, #a39787)',
-    fontSize: '13px',
-    lineHeight: 1.5,
-  },
-  bubble: {
-    maxWidth: '78%',
-    padding: '11px 14px',
-    borderRadius: '14px',
-    fontSize: '14px',
-    lineHeight: 1.55,
-    wordBreak: 'break-word',
-  },
-  userBubble: {
-    alignSelf: 'flex-end',
-    background: '#3a4d39',
-    color: '#f4efe6',
-    border: '1px solid rgba(107, 142, 103, 0.35)',
-  },
-  aiBubble: {
-    alignSelf: 'flex-start',
-    background: '#26201b',
-    color: 'var(--text, #ede6d8)',
-    border: '1px solid rgba(232, 224, 210, 0.08)',
-  },
-  senderHeader: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '6px',
-    fontSize: '12px',
-    marginBottom: '5px',
-  },
-  senderRole: {
-    color: 'var(--accent-warm, #c97a40)',
-    fontSize: '11px',
-  },
-  msgMeta: {
-    marginTop: '6px',
-    fontSize: '11px',
-    color: 'var(--muted, #8c8070)',
-  },
+  historyHeader: { padding: '10px 12px', borderBottom: '1px solid var(--line, rgba(232,224,210,0.1))' },
+  historyTitle: { fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '1.2px', color: 'var(--muted, #a39787)' },
+  threadList: { flex: 1, overflowY: 'auto', padding: '8px', display: 'flex', flexDirection: 'column', gap: '4px' },
+  threadItem: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', padding: '8px 10px', borderRadius: '9px', cursor: 'pointer', color: '#c7bcab' },
+  threadItemActive: { background: 'rgba(201, 122, 64, 0.18)', color: '#f4efe6' },
+  threadMain: { minWidth: 0, flex: 1 },
+  threadTitle: { fontSize: '12px', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
+  threadMeta: { fontSize: '10px', color: 'var(--muted, #8c8070)', marginTop: '2px' },
+  threadDeleteBtn: { background: 'transparent', border: 'none', color: 'var(--muted, #8c8070)', fontSize: '15px', lineHeight: 1, cursor: 'pointer', padding: '0 2px' },
+  messages: { flex: 1, minWidth: 0, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' },
+  emptyChat: { margin: 'auto', maxWidth: '420px', textAlign: 'center', color: 'var(--muted, #a39787)', fontSize: '13px', lineHeight: 1.5 },
+  bubble: { maxWidth: '78%', padding: '11px 14px', borderRadius: '14px', fontSize: '14px', lineHeight: 1.55, wordBreak: 'break-word' },
+  userBubble: { alignSelf: 'flex-end', background: '#3a4d39', color: '#f4efe6', border: '1px solid rgba(107, 142, 103, 0.35)' },
+  aiBubble: { alignSelf: 'flex-start', background: '#26201b', color: 'var(--text, #ede6d8)', border: '1px solid rgba(232, 224, 210, 0.08)' },
+  senderHeader: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', marginBottom: '5px' },
+  senderRole: { color: 'var(--accent-warm, #c97a40)', fontSize: '11px' },
+  msgMeta: { marginTop: '6px', fontSize: '11px', color: 'var(--muted, #8c8070)' },
   approvalBar: {
     display: 'flex',
     flexWrap: 'wrap',
@@ -1861,24 +1581,9 @@ const styles = {
     background: 'rgba(201, 122, 64, 0.12)',
     borderTop: '1px solid rgba(201, 122, 64, 0.35)',
   },
-  approvalText: {
-    display: 'flex',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    fontSize: '13px',
-    color: '#f4efe6',
-  },
-  approvalActions: {
-    display: 'flex',
-    gap: '8px',
-  },
-  inputBar: {
-    display: 'flex',
-    gap: '8px',
-    padding: '12px',
-    borderTop: '1px solid var(--line, rgba(232,224,210,0.12))',
-    background: '#1a1512',
-  },
+  approvalText: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', fontSize: '13px', color: '#f4efe6' },
+  approvalActions: { display: 'flex', gap: '8px' },
+  inputBar: { display: 'flex', gap: '8px', padding: '12px', borderTop: '1px solid var(--line, rgba(232,224,210,0.12))', background: '#1a1512' },
   chatInput: {
     flex: 1,
     minWidth: 0,
