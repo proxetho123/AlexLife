@@ -866,14 +866,50 @@ select {
 /* Tactile press feel on nav & sub-hub buttons */
 .nav-item,
 .bottom-nav button,
-[role="tab"] {
+[role="tab"],
+.subhub-item {
   transition: transform 120ms ease, background 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 
 .nav-item:active,
 .bottom-nav button:active,
-[role="tab"]:active {
+[role="tab"]:active,
+.subhub-item:active {
   transform: scale(0.95);
+}
+
+/* Floating Sub-Hub Popup animations */
+@keyframes backdropFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes subhubPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.subhub-backdrop {
+  animation: backdropFadeIn 160ms ease-out forwards;
+}
+
+.subhub-menu {
+  transform-origin: bottom left;
+  animation: subhubPopIn 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.subhub-item:hover {
+  background: rgba(232, 224, 210, 0.08) !important;
 }
 
 /* Toast pop-in */
@@ -895,8 +931,9 @@ select {
 /* Respect accessibility settings */
 @media (prefers-reduced-motion: reduce) {
   .main-content > *,
-  .push-toast {
+  .push-toast,
+  .subhub-backdrop,
+  .subhub-menu {
     animation: none;
   }
 }
-
