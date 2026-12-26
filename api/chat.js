@@ -20,7 +20,6 @@ const MODEL_CHAIN = [
     model: 'gemini-3.5-flash-lite',
     envKey: 'GEMINI_API_KEY',
   },
-   
   {
     id: 'gemini-3.8-flash',
     label: 'Gemini 3.8 Flash',
@@ -28,7 +27,6 @@ const MODEL_CHAIN = [
     model: 'gemini-3.8-flash',
     envKey: 'GEMINI_API_KEY',
   },
- 
   {
     id: 'openrouter-free',
     label: 'OpenRouter Free',
@@ -46,6 +44,22 @@ const MODEL_CHAIN = [
     envKey: 'NVIDIA_API_KEY',
   },
 ];
+
+function getOrderedModels(preferredModel) {
+  if (!preferredModel) return MODEL_CHAIN;
+  const idx = MODEL_CHAIN.findIndex((m) => m.id === preferredModel);
+  if (idx <= 0) return MODEL_CHAIN;
+  return [...MODEL_CHAIN.slice(idx), ...MODEL_CHAIN.slice(0, idx)];
+}
+
+function sanitizeMessages(rawMessages) {
+  return rawMessages
+    .filter((msg) => msg && typeof msg.content === 'string' && msg.content.trim())
+    .map((msg) => ({
+      role: msg.role === 'assistant' ? 'assistant' : 'user',
+      content: msg.content.replace(/^\[[^\]]+\]\s*:\s*/i, '').trim(),
+    }));
+}
 
 export default async function handler(req, res) {
   const token = getBearerToken(req);
@@ -83,13 +97,14 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const { messages = [], message } = req.body || {};
-  const chatMessages =
+  const { messages = [], message, systemPrompt, preferredModel } = req.body || {};
+  const rawMessages =
     Array.isArray(messages) && messages.length > 0
       ? messages
       : message
         ? [{ role: 'user', content: message }]
         : [];
+  const chatMessages = sanitizeMessages(rawMessages);
 
   if (chatMessages.length === 0) {
     return res.status(400).json({ error: 'No messages provided.' });
@@ -102,18 +117,25 @@ export default async function handler(req, res) {
     day: 'numeric',
   });
 
+  const orderedModels = getOrderedModels(preferredModel);
   const details = [];
 
-  for (const m of MODEL_CHAIN) {
+  for (const m of orderedModels) {
     const apiKey = process.env[m.envKey];
     if (!apiKey) {
       details.push(`${m.label}: missing ${m.envKey}`);
       continue;
     }
 
-    const systemPrompt = `You are Alex, a personal AI assistant inside AlexLife.
+    const basePersona =
+      typeof systemPrompt === 'string' && systemPrompt.trim()
+        ? systemPrompt.trim()
+        : 'You are Alex, a personal AI assistant inside AlexLife.';
+
+    const effectiveSystemPrompt = `${basePersona}
 Today's date is ${today}.
-You are currently powered by ${m.label} (${m.model}). If asked what model you are, answer accurately with ${m.label} and never claim to be Claude, GPT, or an auto-switching system.`;
+You are currently powered by ${m.label} (${m.model}). If asked what model you are, answer accurately with ${m.label} and never claim to be Claude, GPT, or an auto-switching system.
+Stay strictly in your single speaker voice and never write [Name]: tags or lines for other people.`;
 
     try {
       let reply = '';
@@ -131,7 +153,7 @@ You are currently powered by ${m.label} (${m.model}). If asked what model you ar
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               systemInstruction: {
-                parts: [{ text: systemPrompt }],
+                parts: [{ text: effectiveSystemPrompt }],
               },
               contents,
             }),
@@ -155,7 +177,7 @@ You are currently powered by ${m.label} (${m.model}). If asked what model you ar
           body: JSON.stringify({
             model: m.model,
             messages: [
-              { role: 'system', content: systemPrompt },
+              { role: 'system', content: effectiveSystemPrompt },
               ...chatMessages,
             ],
           }),
