@@ -241,6 +241,13 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
   const activeMessages = activeThread?.messages || [];
 
   useEffect(() => {
+    const el = chatInputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  }, [chatInput, activeThread?.id, chatTarget]);
+
+  useEffect(() => {
     if (activeMembers.length > 0 && !activeMembers.some((m) => m.id === selectedStartMemberId)) {
       setSelectedStartMemberId(activeMembers[0].id);
     }
@@ -251,13 +258,6 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [activeMessages.length, loading, pendingHandoff, teamView, chatTarget, activeThread?.id]);
-
-  useEffect(() => {
-    const el = chatInputRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
-  }, [chatInput, teamView, chatTarget]);
 
   function ensureBucket(prev, roomKey) {
     const existing = prev[roomKey];
@@ -543,6 +543,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
       reply: stripSpeakerPrefix(data.reply || 'No reply returned.', member.name),
       model: data.model || member.model || 'Auto Fallback',
       sources: Array.isArray(data.sources) ? data.sources : [],
+      searchProvider: data.searchProvider || null,
     };
   }
 
@@ -568,7 +569,11 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     setLoading(true);
 
     try {
-      const { reply, model, sources } = await callMemberApi(activeMember, text, historySnapshot);
+      const { reply, model, sources, searchProvider } = await callMemberApi(
+        activeMember,
+        text,
+        historySnapshot
+      );
       appendMessageToThread(currentChatKey, threadId, {
         id: uid('msg'),
         role: 'assistant',
@@ -578,6 +583,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         content: reply,
         model,
         sources,
+        searchProvider,
         createdAt: new Date().toISOString(),
       });
     } catch (err) {
@@ -589,6 +595,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         content: `Error: ${err.message}`,
         model: 'Unavailable',
         sources: [],
+        searchProvider: null,
         createdAt: new Date().toISOString(),
       });
     } finally {
@@ -603,7 +610,11 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     setPendingHandoff(null);
 
     try {
-      const { reply, model, sources } = await callMemberApi(targetMember, promptText, historySnapshot);
+      const { reply, model, sources, searchProvider } = await callMemberApi(
+        targetMember,
+        promptText,
+        historySnapshot
+      );
       const aiMsg = {
         id: uid('msg'),
         role: 'assistant',
@@ -613,6 +624,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         content: reply,
         model,
         sources,
+        searchProvider,
         createdAt: new Date().toISOString(),
       };
       appendMessageToThread(teamChatKey, threadId, aiMsg);
@@ -645,6 +657,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         content: `Error: ${err.message}`,
         model: 'Unavailable',
         sources: [],
+        searchProvider: null,
         createdAt: new Date().toISOString(),
       });
     } finally {
@@ -1273,6 +1286,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                         <details style={{ marginTop: '8px', fontSize: '12px', color: 'var(--muted, #a39787)' }}>
                           <summary style={{ cursor: 'pointer', userSelect: 'none' }}>
                             Sources ({msg.sources.length})
+                            {msg.searchProvider ? ` · via ${msg.searchProvider}` : ''}
                           </summary>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '6px' }}>
                             {msg.sources.map((s, idx) => (

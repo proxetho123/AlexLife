@@ -413,6 +413,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
             model: usedModel,
             label: data.label,
             sources: Array.isArray(data.sources) ? data.sources : [],
+            searchProvider: data.searchProvider || null,
             createdAt: new Date().toISOString(),
           },
         ],
@@ -533,6 +534,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
                 <details style={{ marginTop: '8px', fontSize: '12px', color: 'var(--muted, #a39787)' }}>
                   <summary style={{ cursor: 'pointer', userSelect: 'none' }}>
                     Sources ({msg.sources.length})
+                    {msg.searchProvider ? ` · via ${msg.searchProvider}` : ''}
                   </summary>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '6px' }}>
                     {msg.sources.map((s, idx) => (
