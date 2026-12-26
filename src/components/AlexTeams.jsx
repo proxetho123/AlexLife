@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../supabaseClient';
 
 const TEAMS_KEY = 'alexlife.teams.v1';
-const TEAM_CHATS_KEY = 'alexlife.teams.chats.v1';
-const MAX_AUTO_HOPS = 3; // Safety cap so Auto-Relay never loops infinitely
+const LEGACY_CHATS_KEY = 'alexlife.teams.chats.v1';
+const THREADS_KEY = 'alexlife.teams.threads.v1';
+const MAX_AUTO_HOPS = 3;
 
 const INITIAL_DEPARTMENTS = [
   {
@@ -56,6 +57,17 @@ function uid(prefix) {
   return `${prefix}-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`}`;
 }
 
+function stripSpeakerPrefix(text, memberName) {
+  if (!text) return '';
+  let cleaned = text.trim();
+  const escapedName = memberName ? memberName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
+  if (escapedName) {
+    cleaned = cleaned.replace(new RegExp(`^\\[${escapedName}\\]\\s*:\\s*`, 'i'), '');
+  }
+  cleaned = cleaned.replace(/\n{1,2}\[[^\]]+\]\s*:\s*[\s\S]*$/, '').trim();
+  return cleaned || text.trim();
+}
+
 function loadDepartments() {
   try {
     const raw = localStorage.getItem(TEAMS_KEY);
@@ -77,15 +89,44 @@ function loadDepartments() {
   return INITIAL_DEPARTMENTS;
 }
 
-function loadChats() {
+function createThread(title = 'New Thread') {
+  return {
+    id: uid('thread'),
+    title,
+    updatedAt: new Date().toISOString(),
+    messages: [],
+  };
+}
+
+function loadThreadsStore() {
   try {
-    const raw = localStorage.getItem(TEAM_CHATS_KEY);
+    const raw = localStorage.getItem(THREADS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') return parsed;
     }
   } catch {
     // ignore corrupted storage
+  }
+
+  // Migrate legacy flat message map if present
+  try {
+    const legacyRaw = localStorage.getItem(LEGACY_CHATS_KEY);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw);
+      if (legacy && typeof legacy === 'object') {
+        const migrated = {};
+        for (const [key, msgs] of Object.entries(legacy)) {
+          const roomKey = key.startsWith('team:') || key.startsWith('member:') ? key : `team:${key}`;
+          const t = createThread('Main Thread');
+          t.messages = Array.isArray(msgs) ? msgs : [];
+          migrated[roomKey] = { activeThreadId: t.id, threads: [t] };
+        }
+        return migrated;
+      }
+    }
+  } catch {
+    // ignore
   }
   return {};
 }
@@ -101,27 +142,23 @@ function formatTime(iso) {
   });
 }
 
-function stripSpeakerPrefix(text, memberName) {
-  if (!text) return '';
-  let cleaned = text.trim();
-  const escapedName = memberName ? memberName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
-  if (escapedName) {
-    cleaned = cleaned.replace(new RegExp(`^\\[${escapedName}\\]\\s*:\\s*`, 'i'), '');
-  }
-  // Also trim leading screenplay-style turns if a model tries to speak for another member
-  cleaned = cleaned.replace(/\n{1,2}\[[^\]]+\]\s*:\s*[\s\S]*$/, '').trim();
-  return cleaned || text.trim();
+function formatThreadDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-SG', { month: 'short', day: 'numeric' });
 }
 
 export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
   const [departments, setDepartments] = useState(loadDepartments);
-  const [chats, setChats] = useState(loadChats);
+  const [threadsStore, setThreadsStore] = useState(loadThreadsStore);
   const [activeDeptId, setActiveDeptId] = useState(null);
   const [activeTeamId, setActiveTeamId] = useState(null);
 
   // 'members' | 'team-chat' | 'member-chat'
   const [teamView, setTeamView] = useState('members');
   const [activeMemberId, setActiveMemberId] = useState(null);
+  const [showHistory, setShowHistory] = useState(false);
 
   // Create forms
   const [deptName, setDeptName] = useState('');
@@ -156,20 +193,17 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
 
   useEffect(() => {
     try {
-      localStorage.setItem(TEAM_CHATS_KEY, JSON.stringify(chats));
+      localStorage.setItem(THREADS_KEY, JSON.stringify(threadsStore));
     } catch {
       // ignore quota errors
     }
-  }, [chats]);
+  }, [threadsStore]);
 
   const activeDept = departments.find((d) => d.id === activeDeptId) ?? null;
   const activeTeam = activeDept?.teams?.find((t) => t.id === activeTeamId) ?? null;
   const activeMembers = activeTeam?.members || [];
   const activeMember = activeMembers.find((m) => m.id === activeMemberId) ?? null;
 
-  // Separate chat threads:
-  // - Team room: "team:<teamId>" (auto-created when team is created)
-  // - 1-on-1 member room: "member:<memberId>" (auto-created when member is created)
   const currentChatKey =
     teamView === 'member-chat' && activeMember
       ? `member:${activeMember.id}`
@@ -177,21 +211,127 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
       ? `team:${activeTeam.id}`
       : null;
 
-  const activeMessages = currentChatKey
-    ? chats[currentChatKey] || (teamView === 'team-chat' && activeTeam ? chats[activeTeam.id] || [] : [])
-    : [];
+  const roomBucket = currentChatKey ? threadsStore[currentChatKey] : null;
+  const roomThreads = roomBucket?.threads || [];
+  const activeThread =
+    roomThreads.find((t) => t.id === roomBucket?.activeThreadId) || roomThreads[0] || null;
+  const activeMessages = activeThread?.messages || [];
 
   useEffect(() => {
     if (activeMembers.length > 0 && !activeMembers.some((m) => m.id === selectedStartMemberId)) {
       setSelectedStartMemberId(activeMembers[0].id);
     }
-  }, [activeTeamId, activeMembers.length]);
+  }, [activeTeamId, activeMembers.length, selectedStartMemberId]);
 
   useEffect(() => {
     if (teamView === 'team-chat' || teamView === 'member-chat') {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [activeMessages.length, loading, pendingHandoff, teamView, activeMemberId]);
+  }, [activeMessages.length, loading, pendingHandoff, teamView, activeMemberId, activeThread?.id]);
+
+  // --- Thread / History helpers ---
+  function ensureBucket(prev, roomKey) {
+    const existing = prev[roomKey];
+    if (existing && Array.isArray(existing.threads) && existing.threads.length > 0) {
+      return existing;
+    }
+    const initial = createThread('Thread 1');
+    return { activeThreadId: initial.id, threads: [initial] };
+  }
+
+  function handleNewThread() {
+    if (!currentChatKey) return;
+    setPendingHandoff(null);
+    setThreadsStore((prev) => {
+      const bucket = ensureBucket(prev, currentChatKey);
+      const nextThread = createThread(`Thread ${bucket.threads.length + 1}`);
+      return {
+        ...prev,
+        [currentChatKey]: {
+          activeThreadId: nextThread.id,
+          threads: [nextThread, ...bucket.threads],
+        },
+      };
+    });
+  }
+
+  function handleSelectThread(threadId) {
+    if (!currentChatKey) return;
+    setPendingHandoff(null);
+    setThreadsStore((prev) => {
+      const bucket = ensureBucket(prev, currentChatKey);
+      return {
+        ...prev,
+        [currentChatKey]: { ...bucket, activeThreadId: threadId },
+      };
+    });
+  }
+
+  function handleDeleteThread(threadId) {
+    if (!currentChatKey) return;
+    setPendingHandoff(null);
+    setThreadsStore((prev) => {
+      const bucket = ensureBucket(prev, currentChatKey);
+      const remaining = bucket.threads.filter((t) => t.id !== threadId);
+      if (remaining.length === 0) {
+        const fresh = createThread('Thread 1');
+        return {
+          ...prev,
+          [currentChatKey]: { activeThreadId: fresh.id, threads: [fresh] },
+        };
+      }
+      const nextActive =
+        bucket.activeThreadId === threadId ? remaining[0].id : bucket.activeThreadId;
+      return {
+        ...prev,
+        [currentChatKey]: { activeThreadId: nextActive, threads: remaining },
+      };
+    });
+  }
+
+  function appendMessageToThread(roomKey, threadId, msg) {
+    setThreadsStore((prev) => {
+      const bucket = ensureBucket(prev, roomKey);
+      const targetId = threadId || bucket.activeThreadId || bucket.threads[0].id;
+      const updatedThreads = bucket.threads.map((t) => {
+        if (t.id !== targetId) return t;
+        const firstUserMsg = t.messages.find((m) => m.role === 'user');
+        const autoTitle =
+          t.title.startsWith('Thread ') && msg.role === 'user' && !firstUserMsg
+            ? msg.content.slice(0, 34).trim() || t.title
+            : t.title;
+        return {
+          ...t,
+          title: autoTitle,
+          updatedAt: new Date().toISOString(),
+          messages: [...t.messages, msg],
+        };
+      });
+      return {
+        ...prev,
+        [roomKey]: { activeThreadId: targetId, threads: updatedThreads },
+      };
+    });
+  }
+
+  function handleClearActiveThread() {
+    if (!currentChatKey || !activeThread) return;
+    setPendingHandoff(null);
+    setThreadsStore((prev) => {
+      const bucket = ensureBucket(prev, currentChatKey);
+      return {
+        ...prev,
+        [currentChatKey]: {
+          ...bucket,
+          threads: bucket.threads.map((t) =>
+            t.id === activeThread.id
+              ? { ...t, messages: [], updatedAt: new Date().toISOString() }
+              : t
+          ),
+        },
+      };
+    });
+  }
 
   // --- Department handlers ---
   function handleCreateDept(e) {
@@ -221,7 +361,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     }
   }
 
-  // --- Team handlers (auto-creates team chat box) ---
+  // --- Team handlers ---
   function handleCreateTeam(e) {
     e.preventDefault();
     const name = teamName.trim();
@@ -238,10 +378,10 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         d.id === activeDept.id ? { ...d, teams: [...d.teams, nextTeam] } : d
       )
     );
-    // Auto-create the shared Team Chat box immediately
-    setChats((prev) => ({
+    const initialThread = createThread('Thread 1');
+    setThreadsStore((prev) => ({
       ...prev,
-      [`team:${newTeamId}`]: prev[`team:${newTeamId}`] || [],
+      [`team:${newTeamId}`]: { activeThreadId: initialThread.id, threads: [initialThread] },
     }));
     setTeamName('');
     setTeamDesc('');
@@ -265,7 +405,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     }
   }
 
-  // --- Member handlers (auto-creates 1-on-1 chat box & auto-joins Team Chat) ---
+  // --- Member handlers ---
   function handleCreateMember(e) {
     e.preventDefault();
     const name = memberName.trim();
@@ -292,10 +432,10 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             }
       )
     );
-    // Auto-create the member's private 1-on-1 chat box
-    setChats((prev) => ({
+    const initialThread = createThread('Thread 1');
+    setThreadsStore((prev) => ({
       ...prev,
-      [`member:${newMemberId}`]: [],
+      [`member:${newMemberId}`]: { activeThreadId: initialThread.id, threads: [initialThread] },
     }));
     setMemberName('');
     setMemberRole('');
@@ -341,21 +481,6 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     }
   }
 
-  // --- Shared Chat helpers ---
-  function appendMessage(chatKey, msg) {
-    if (!chatKey) return;
-    setChats((prev) => ({
-      ...prev,
-      [chatKey]: [...(prev[chatKey] || []), msg],
-    }));
-  }
-
-  function handleClearChat() {
-    if (!currentChatKey) return;
-    setPendingHandoff(null);
-    setChats((prev) => ({ ...prev, [currentChatKey]: [] }));
-  }
-
   function getNextMember(currentMemberId) {
     if (activeMembers.length < 2) return null;
     const idx = activeMembers.findIndex((m) => m.id === currentMemberId);
@@ -363,7 +488,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     return activeMembers[(idx + 1) % activeMembers.length];
   }
 
-    async function callMemberApi(member, promptText, history) {
+  async function callMemberApi(member, promptText, history) {
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData?.session?.access_token;
     if (!accessToken) {
@@ -404,11 +529,15 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     };
   }
 
-  // --- 1-on-1 Member Chat ---
   async function handleSendMemberMessage(e) {
     e.preventDefault();
     const text = chatInput.trim();
     if (!text || loading || !activeMember || !currentChatKey) return;
+
+    const bucket = ensureBucket(threadsStore, currentChatKey);
+    const threadId = bucket.activeThreadId || bucket.threads[0].id;
+    const currentThread = bucket.threads.find((t) => t.id === threadId);
+    const baseHistory = currentThread?.messages || [];
 
     const userMsg = {
       id: uid('msg'),
@@ -417,14 +546,14 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
       content: text,
       createdAt: new Date().toISOString(),
     };
-    const historySnapshot = [...activeMessages, userMsg];
+    const historySnapshot = [...baseHistory, userMsg];
     setChatInput('');
-    appendMessage(currentChatKey, userMsg);
+    appendMessageToThread(currentChatKey, threadId, userMsg);
     setLoading(true);
 
     try {
       const { reply, model } = await callMemberApi(activeMember, text, historySnapshot);
-      appendMessage(currentChatKey, {
+      appendMessageToThread(currentChatKey, threadId, {
         id: uid('msg'),
         role: 'assistant',
         senderName: activeMember.name,
@@ -435,7 +564,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         createdAt: new Date().toISOString(),
       });
     } catch (err) {
-      appendMessage(currentChatKey, {
+      appendMessageToThread(currentChatKey, threadId, {
         id: uid('msg'),
         role: 'assistant',
         senderName: activeMember.name,
@@ -449,8 +578,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     }
   }
 
-  // --- Shared Team Chat with Chain Handoff ---
-  async function runTeamMemberTurn(targetMember, promptText, hopsDone, historySnapshot) {
+  async function runTeamMemberTurn(targetMember, promptText, hopsDone, historySnapshot, threadId) {
     if (!activeTeam || !targetMember) return;
     const teamChatKey = `team:${activeTeam.id}`;
     setLoading(true);
@@ -468,7 +596,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         model,
         createdAt: new Date().toISOString(),
       };
-      appendMessage(teamChatKey, aiMsg);
+      appendMessageToThread(teamChatKey, threadId, aiMsg);
 
       const nextMember = getNextMember(targetMember.id);
       const updatedHistory = [...historySnapshot, aiMsg];
@@ -479,17 +607,19 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
       const handoffPrompt = `Context from the previous team note:\n${reply}\n\nGive your perspective as ${nextMember.name} (${nextMember.role}) in one speaker voice.`;
 
       if (autoRelay && hopsDone < maxAllowedHops) {
-        await runTeamMemberTurn(nextMember, handoffPrompt, hopsDone + 1, updatedHistory);
+        await runTeamMemberTurn(nextMember, handoffPrompt, hopsDone + 1, updatedHistory, threadId);
       } else if (!autoRelay) {
         setPendingHandoff({
+          threadId,
           fromMember: targetMember,
           toMemberId: nextMember.id,
           promptText: handoffPrompt,
           hopsDone: hopsDone + 1,
+          historySnapshot: updatedHistory,
         });
       }
     } catch (err) {
-      appendMessage(teamChatKey, {
+      appendMessageToThread(teamChatKey, threadId, {
         id: uid('msg'),
         role: 'assistant',
         senderName: targetMember.name,
@@ -509,6 +639,11 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     if (!text || loading || !activeTeam || activeMembers.length === 0) return;
 
     const teamChatKey = `team:${activeTeam.id}`;
+    const bucket = ensureBucket(threadsStore, teamChatKey);
+    const threadId = bucket.activeThreadId || bucket.threads[0].id;
+    const currentThread = bucket.threads.find((t) => t.id === threadId);
+    const baseHistory = currentThread?.messages || [];
+
     const startMember =
       activeMembers.find((m) => m.id === selectedStartMemberId) || activeMembers[0];
 
@@ -520,12 +655,12 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
       createdAt: new Date().toISOString(),
     };
 
-    const historySnapshot = [...activeMessages, userMsg];
+    const historySnapshot = [...baseHistory, userMsg];
     setChatInput('');
     setPendingHandoff(null);
-    appendMessage(teamChatKey, userMsg);
+    appendMessageToThread(teamChatKey, threadId, userMsg);
 
-    await runTeamMemberTurn(startMember, text, 0, historySnapshot);
+    await runTeamMemberTurn(startMember, text, 0, historySnapshot, threadId);
   }
 
   async function handleApproveHandoff() {
@@ -539,7 +674,56 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
       nextMember,
       pendingHandoff.promptText,
       pendingHandoff.hopsDone,
-      activeMessages
+      pendingHandoff.historySnapshot || activeMessages,
+      pendingHandoff.threadId || activeThread?.id
+    );
+  }
+
+  function renderHistoryDrawer() {
+    if (!showHistory) return null;
+    return (
+      <aside style={styles.historyDrawer} aria-label="Chat history">
+        <div style={styles.historyHeader}>
+          <span style={styles.historyTitle}>Chat History</span>
+          <button type="button" onClick={handleNewThread} style={styles.newThreadBtn}>
+            + New
+          </button>
+        </div>
+        <div style={styles.threadList}>
+          {roomThreads.map((t) => {
+            const isCurrent = t.id === activeThread?.id;
+            return (
+              <div
+                key={t.id}
+                onClick={() => handleSelectThread(t.id)}
+                style={{
+                  ...styles.threadItem,
+                  ...(isCurrent ? styles.threadItemActive : {}),
+                }}
+              >
+                <div style={styles.threadMain}>
+                  <div style={styles.threadTitle}>{t.title || 'Untitled'}</div>
+                  <div style={styles.threadMeta}>
+                    {t.messages.length} msg · {formatThreadDate(t.updatedAt)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDeleteThread(t.id);
+                  }}
+                  style={styles.threadDeleteBtn}
+                  title="Delete thread"
+                  aria-label="Delete thread"
+                >
+                  ×
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </aside>
     );
   }
 
@@ -948,54 +1132,70 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         <div style={styles.chatShell}>
           <div style={styles.chatControlBar}>
             <div style={styles.controlGroup}>
+              <button
+                type="button"
+                onClick={() => setShowHistory((v) => !v)}
+                style={{
+                  ...styles.historyToggleBtn,
+                  ...(showHistory ? styles.historyToggleActive : {}),
+                }}
+              >
+                {showHistory ? 'Hide History' : 'History'} ({roomThreads.length || 1})
+              </button>
               <span style={styles.modelBadge}>
                 {MODEL_OPTIONS.find((m) => m.id === activeMember.model)?.label || activeMember.model}
               </span>
               <span style={styles.controlLabel}>Direct chat with {activeMember.name}</span>
             </div>
             <div style={styles.controlGroup}>
+              <button type="button" onClick={handleNewThread} style={styles.clearBtn}>
+                + New Thread
+              </button>
               {activeMessages.length > 0 && (
-                <button type="button" onClick={handleClearChat} style={styles.clearBtn}>
+                <button type="button" onClick={handleClearActiveThread} style={styles.clearBtn}>
                   Clear Chat
                 </button>
               )}
             </div>
           </div>
 
-          <div style={styles.messages}>
-            {activeMessages.length === 0 ? (
-              <div style={styles.emptyChat}>
-                Private 1-on-1 chat with <strong>{activeMember.name}</strong> ({activeMember.role}). Messages here stay separate from the shared Team Chat.
-              </div>
-            ) : (
-              activeMessages.map((msg) => (
-                <div
-                  key={msg.id}
-                  style={{
-                    ...styles.bubble,
-                    ...(msg.role === 'user' ? styles.userBubble : styles.aiBubble),
-                  }}
-                >
-                  {msg.role !== 'user' && (
-                    <div style={styles.senderHeader}>
-                      <strong style={{ color: '#f4efe6' }}>{msg.senderName}</strong>
-                      {msg.senderRole && <span style={styles.senderRole}>· {msg.senderRole}</span>}
-                    </div>
-                  )}
-                  <div style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>
-                  <div style={styles.msgMeta}>
-                    {msg.model && <span>{msg.model} · </span>}
-                    <span>{formatTime(msg.createdAt)}</span>
-                  </div>
+          <div style={styles.chatBody}>
+            {renderHistoryDrawer()}
+            <div style={styles.messages}>
+              {activeMessages.length === 0 ? (
+                <div style={styles.emptyChat}>
+                  Private 1-on-1 chat with <strong>{activeMember.name}</strong> ({activeMember.role}). Messages here stay separate from the shared Team Chat.
                 </div>
-              ))
-            )}
-            {loading && (
-              <div style={{ ...styles.bubble, ...styles.aiBubble, opacity: 0.7 }}>
-                {activeMember.name} is thinking…
-              </div>
-            )}
-            <div ref={bottomRef} />
+              ) : (
+                activeMessages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    style={{
+                      ...styles.bubble,
+                      ...(msg.role === 'user' ? styles.userBubble : styles.aiBubble),
+                    }}
+                  >
+                    {msg.role !== 'user' && (
+                      <div style={styles.senderHeader}>
+                        <strong style={{ color: '#f4efe6' }}>{msg.senderName}</strong>
+                        {msg.senderRole && <span style={styles.senderRole}>· {msg.senderRole}</span>}
+                      </div>
+                    )}
+                    <div style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>
+                    <div style={styles.msgMeta}>
+                      {msg.model && <span>{msg.model} · </span>}
+                      <span>{formatTime(msg.createdAt)}</span>
+                    </div>
+                  </div>
+                ))
+              )}
+              {loading && (
+                <div style={{ ...styles.bubble, ...styles.aiBubble, opacity: 0.7 }}>
+                  {activeMember.name} is thinking…
+                </div>
+              )}
+              <div ref={bottomRef} />
+            </div>
           </div>
 
           <form onSubmit={handleSendMemberMessage} style={styles.inputBar}>
@@ -1018,11 +1218,21 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         </div>
       )}
 
-      {/* LEVEL 3C: SHARED TEAM CHAT ROOM (AUTO-INCLUDES ALL MEMBERS) */}
+      {/* LEVEL 3C: SHARED TEAM CHAT ROOM */}
       {activeDept && activeTeam && teamView === 'team-chat' && (
         <div style={styles.chatShell}>
           <div style={styles.chatControlBar}>
             <div style={styles.controlGroup}>
+              <button
+                type="button"
+                onClick={() => setShowHistory((v) => !v)}
+                style={{
+                  ...styles.historyToggleBtn,
+                  ...(showHistory ? styles.historyToggleActive : {}),
+                }}
+              >
+                {showHistory ? 'Hide History' : 'History'} ({roomThreads.length || 1})
+              </button>
               <span style={styles.controlLabel}>In room:</span>
               {activeMembers.length === 0 ? (
                 <span style={{ ...styles.controlLabel, color: '#e8a18e' }}>No members yet</span>
@@ -1067,52 +1277,58 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                 </span>
               </label>
 
+              <button type="button" onClick={handleNewThread} style={styles.clearBtn}>
+                + New Thread
+              </button>
               {activeMessages.length > 0 && (
-                <button type="button" onClick={handleClearChat} style={styles.clearBtn}>
+                <button type="button" onClick={handleClearActiveThread} style={styles.clearBtn}>
                   Clear Chat
                 </button>
               )}
             </div>
           </div>
 
-          <div style={styles.messages}>
-            {activeMessages.length === 0 ? (
-              <div style={styles.emptyChat}>
-                {activeMembers.length === 0
-                  ? 'Add members in the Members tab—they are automatically added to this Team Chat.'
-                  : autoRelay
-                  ? `Auto-Relay is ON. Your message goes to ${activeMembers.find((m) => m.id === selectedStartMemberId)?.name || 'the first member'}, then chains automatically.`
-                  : 'Approval mode is ON (quota-safe). Send a message to start—you will approve before any member hands off to another.'}
-              </div>
-            ) : (
-              activeMessages.map((msg) => (
-                <div
-                  key={msg.id}
-                  style={{
-                    ...styles.bubble,
-                    ...(msg.role === 'user' ? styles.userBubble : styles.aiBubble),
-                  }}
-                >
-                  {msg.role !== 'user' && (
-                    <div style={styles.senderHeader}>
-                      <strong style={{ color: '#f4efe6' }}>{msg.senderName}</strong>
-                      {msg.senderRole && <span style={styles.senderRole}>· {msg.senderRole}</span>}
-                    </div>
-                  )}
-                  <div style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>
-                  <div style={styles.msgMeta}>
-                    {msg.model && <span>{msg.model} · </span>}
-                    <span>{formatTime(msg.createdAt)}</span>
-                  </div>
+          <div style={styles.chatBody}>
+            {renderHistoryDrawer()}
+            <div style={styles.messages}>
+              {activeMessages.length === 0 ? (
+                <div style={styles.emptyChat}>
+                  {activeMembers.length === 0
+                    ? 'Add members in the Members tab—they are automatically added to this Team Chat.'
+                    : autoRelay
+                    ? `Auto-Relay is ON. Your message goes to ${activeMembers.find((m) => m.id === selectedStartMemberId)?.name || 'the first member'}, then chains automatically.`
+                    : 'Approval mode is ON (quota-safe). Send a message to start—you will approve before any member hands off to another.'}
                 </div>
-              ))
-            )}
-            {loading && (
-              <div style={{ ...styles.bubble, ...styles.aiBubble, opacity: 0.7 }}>
-                Thinking…
-              </div>
-            )}
-            <div ref={bottomRef} />
+              ) : (
+                activeMessages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    style={{
+                      ...styles.bubble,
+                      ...(msg.role === 'user' ? styles.userBubble : styles.aiBubble),
+                    }}
+                  >
+                    {msg.role !== 'user' && (
+                      <div style={styles.senderHeader}>
+                        <strong style={{ color: '#f4efe6' }}>{msg.senderName}</strong>
+                        {msg.senderRole && <span style={styles.senderRole}>· {msg.senderRole}</span>}
+                      </div>
+                    )}
+                    <div style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>
+                    <div style={styles.msgMeta}>
+                      {msg.model && <span>{msg.model} · </span>}
+                      <span>{formatTime(msg.createdAt)}</span>
+                    </div>
+                  </div>
+                ))
+              )}
+              {loading && (
+                <div style={{ ...styles.bubble, ...styles.aiBubble, opacity: 0.7 }}>
+                  Thinking…
+                </div>
+              )}
+              <div ref={bottomRef} />
+            </div>
           </div>
 
           {pendingHandoff && !loading && (
@@ -1188,19 +1404,20 @@ const styles = {
   },
   header: {
     display: 'flex',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: '16px',
-    marginBottom: '28px',
-    minHeight: '84px',
+    marginBottom: '24px',
   },
   headerLeft: {
+    flex: '1 1 280px',
     minWidth: 0,
-    flex: 1,
   },
   eyebrowRow: {
     display: 'flex',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: '6px',
     marginBottom: '7px',
     minHeight: '16px',
@@ -1208,9 +1425,10 @@ const styles = {
   headerActions: {
     display: 'flex',
     alignItems: 'center',
+    flexWrap: 'nowrap',
     gap: '10px',
     flexShrink: 0,
-    flexWrap: 'wrap',
+    paddingTop: '18px',
   },
   menuBtn: {
     padding: '2px 8px',
@@ -1235,11 +1453,14 @@ const styles = {
   },
   segmented: {
     display: 'inline-flex',
+    alignItems: 'center',
+    height: '40px',
     padding: '3px',
     borderRadius: '10px',
     border: '1px solid var(--line, rgba(232,224,210,0.14))',
     background: 'var(--panel, #1e1915)',
     gap: '3px',
+    boxSizing: 'border-box',
   },
   segBtn: {
     height: '32px',
@@ -1251,6 +1472,7 @@ const styles = {
     fontSize: '12px',
     fontWeight: 600,
     cursor: 'pointer',
+    whiteSpace: 'nowrap',
   },
   segBtnActive: {
     background: 'rgba(201, 122, 64, 0.2)',
@@ -1274,7 +1496,7 @@ const styles = {
   title: {
     margin: 0,
     fontSize: '32px',
-    lineHeight: 1.2,
+    lineHeight: 1.15,
     letterSpacing: '-0.02em',
     color: 'var(--text, #ede6d8)',
   },
@@ -1419,11 +1641,10 @@ const styles = {
     fontSize: '14px',
     textAlign: 'center',
   },
-  // Chat styles
   chatShell: {
     display: 'flex',
     flexDirection: 'column',
-    height: 'calc(100vh - 210px)',
+    height: 'calc(100vh - 220px)',
     minHeight: '460px',
     borderRadius: '16px',
     background: 'var(--panel, #1e1915)',
@@ -1446,6 +1667,22 @@ const styles = {
     flexWrap: 'wrap',
     gap: '10px',
   },
+  historyToggleBtn: {
+    height: '30px',
+    padding: '0 11px',
+    borderRadius: '8px',
+    border: '1px solid var(--line, rgba(232,224,210,0.18))',
+    background: 'rgba(232, 224, 210, 0.05)',
+    color: '#ede6d8',
+    fontSize: '12px',
+    fontWeight: 600,
+    cursor: 'pointer',
+  },
+  historyToggleActive: {
+    borderColor: 'rgba(201, 122, 64, 0.55)',
+    background: 'rgba(201, 122, 64, 0.18)',
+    color: '#f4efe6',
+  },
   controlLabel: {
     fontSize: '12px',
     color: 'var(--muted, #a39787)',
@@ -1467,7 +1704,8 @@ const styles = {
     cursor: 'pointer',
   },
   clearBtn: {
-    padding: '5px 10px',
+    height: '30px',
+    padding: '0 10px',
     borderRadius: '8px',
     border: '1px solid var(--line, rgba(232,224,210,0.14))',
     background: 'transparent',
@@ -1475,8 +1713,94 @@ const styles = {
     fontSize: '11px',
     cursor: 'pointer',
   },
+  chatBody: {
+    flex: 1,
+    minHeight: 0,
+    display: 'flex',
+    overflow: 'hidden',
+  },
+  historyDrawer: {
+    width: '230px',
+    flexShrink: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    background: '#171310',
+    borderRight: '1px solid var(--line, rgba(232,224,210,0.12))',
+  },
+  historyHeader: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: '10px 12px',
+    borderBottom: '1px solid var(--line, rgba(232,224,210,0.1))',
+  },
+  historyTitle: {
+    fontSize: '11px',
+    fontWeight: 700,
+    textTransform: 'uppercase',
+    letterSpacing: '1.2px',
+    color: 'var(--muted, #a39787)',
+  },
+  newThreadBtn: {
+    padding: '3px 8px',
+    borderRadius: '6px',
+    border: '1px solid rgba(201, 122, 64, 0.45)',
+    background: 'rgba(201, 122, 64, 0.16)',
+    color: '#f4efe6',
+    fontSize: '11px',
+    fontWeight: 600,
+    cursor: 'pointer',
+  },
+  threadList: {
+    flex: 1,
+    overflowY: 'auto',
+    padding: '8px',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '4px',
+  },
+  threadItem: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '6px',
+    padding: '8px 10px',
+    borderRadius: '9px',
+    cursor: 'pointer',
+    color: '#c7bcab',
+  },
+  threadItemActive: {
+    background: 'rgba(201, 122, 64, 0.18)',
+    color: '#f4efe6',
+  },
+  threadMain: {
+    minWidth: 0,
+    flex: 1,
+  },
+  threadTitle: {
+    fontSize: '12px',
+    fontWeight: 600,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  threadMeta: {
+    fontSize: '10px',
+    color: 'var(--muted, #8c8070)',
+    marginTop: '2px',
+  },
+  threadDeleteBtn: {
+    background: 'transparent',
+    border: 'none',
+    color: 'var(--muted, #8c8070)',
+    fontSize: '15px',
+    lineHeight: 1,
+    cursor: 'pointer',
+    padding: '0 2px',
+  },
   messages: {
     flex: 1,
+    minWidth: 0,
     overflowY: 'auto',
     padding: '16px',
     display: 'flex',
