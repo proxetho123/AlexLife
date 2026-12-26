@@ -151,7 +151,24 @@ function formatThreadDate(iso) {
   return d.toLocaleDateString('en-SG', { month: 'short', day: 'numeric' });
 }
 
+function useIsMobile(breakpoint = 768) {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= breakpoint : false
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia(`(max-width: ${breakpoint}px)`);
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, [breakpoint]);
+
+  return isMobile;
+}
+
 export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
+  const isMobile = useIsMobile(768);
   const [departments, setDepartments] = useState(loadDepartments);
   const [threadsStore, setThreadsStore] = useState(loadThreadsStore);
   const [activeDeptId, setActiveDeptId] = useState(null);
@@ -269,6 +286,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         [currentChatKey]: { ...bucket, activeThreadId: threadId },
       };
     });
+    if (isMobile) setShowHistory(false);
   }
 
   function handleDeleteThread(threadId) {
@@ -665,7 +683,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
 
   return (
     <section className="page" style={styles.page}>
-      <header style={styles.header}>
+      <header style={{ ...styles.header, ...(isMobile ? styles.headerMobile : {}) }}>
         <div style={styles.headerLeft}>
           <div style={styles.eyebrowRow}>
             {!sidebarOpen && (
@@ -742,7 +760,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             )}
           </div>
 
-          <h1 style={styles.title}>
+          <h1 style={{ ...styles.title, ...(isMobile ? styles.titleMobile : {}) }}>
             {activeTeam ? activeTeam.name : activeDept ? activeDept.name : 'Departments'}
           </h1>
           <p style={styles.subtitle}>
@@ -754,7 +772,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
           </p>
         </div>
 
-        <div style={styles.headerActions}>
+        <div style={{ ...styles.headerActions, ...(isMobile ? styles.headerActionsMobile : {}) }}>
           {(activeDept || activeTeam) && (
             <button type="button" onClick={handleGoBack} style={styles.backBtn}>
               ← Back
@@ -1029,11 +1047,13 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         </>
       )}
 
-      {/* LEVEL 3B: CHAT WORKSPACE (ROSTER LEFT, CHAT BOX + HISTORY RIGHT) */}
+      {/* LEVEL 3B: CHAT WORKSPACE */}
       {activeDept && activeTeam && teamView === 'chat' && (
-        <div style={styles.workspaceShell}>
-          {/* Left: Team Chat pinned on top, Members listed below */}
-          <aside style={styles.rosterPane} aria-label="Team chats and members">
+        <div style={{ ...styles.workspaceShell, ...(isMobile ? styles.workspaceShellMobile : {}) }}>
+          <aside
+            style={{ ...styles.rosterPane, ...(isMobile ? styles.rosterPaneMobile : {}) }}
+            aria-label="Team chats and members"
+          >
             <button
               type="button"
               onClick={() => {
@@ -1042,15 +1062,18 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
               }}
               style={{
                 ...styles.pinnedTeamBtn,
+                ...(isMobile ? styles.rosterChipMobile : {}),
                 ...(isTeamRoom ? styles.rosterItemActive : {}),
               }}
             >
               <div style={styles.rosterName}>Team Chat</div>
-              <div style={styles.rosterSub}>{activeTeam.name} · {activeMembers.length} members</div>
+              <div style={styles.rosterSub}>
+                {isMobile ? `${activeMembers.length} members` : `${activeTeam.name} · ${activeMembers.length} members`}
+              </div>
             </button>
 
-            <div style={styles.rosterLabel}>Members</div>
-            <div style={styles.rosterList}>
+            {!isMobile && <div style={styles.rosterLabel}>Members</div>}
+            <div style={{ ...styles.rosterList, ...(isMobile ? styles.rosterListMobile : {}) }}>
               {activeMembers.length === 0 ? (
                 <div style={styles.rosterEmpty}>No members yet</div>
               ) : (
@@ -1066,11 +1089,12 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                       }}
                       style={{
                         ...styles.rosterItem,
+                        ...(isMobile ? styles.rosterChipMobile : {}),
                         ...(active ? styles.rosterItemActive : {}),
                       }}
                     >
                       <div style={styles.rosterName}>{member.name}</div>
-                      <div style={styles.rosterSub}>{member.role}</div>
+                      {!isMobile && <div style={styles.rosterSub}>{member.role}</div>}
                     </button>
                   );
                 })
@@ -1078,7 +1102,6 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             </div>
           </aside>
 
-          {/* Right: Chat Box + Control Bar (History & + New Thread on the right) */}
           <div style={styles.chatMain}>
             <div style={styles.chatControlBar}>
               <div style={styles.controlGroup}>
@@ -1089,7 +1112,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                 </span>
                 <span style={styles.controlLabel}>
                   {isTeamRoom
-                    ? `${activeMembers.length} members in room`
+                    ? `${activeMembers.length} in room`
                     : `${activeMember?.name} · 1-on-1`}
                 </span>
                 {isTeamRoom && activeMembers.length > 0 && (
@@ -1142,6 +1165,55 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             </div>
 
             <div style={styles.chatBody}>
+              {showHistory && isMobile && (
+                <aside style={styles.historyDrawerMobile} aria-label="Chat history">
+                  <div style={styles.historyHeader}>
+                    <span style={styles.historyTitle}>Threads</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowHistory(false)}
+                      style={styles.threadDeleteBtn}
+                      aria-label="Close threads"
+                    >
+                      ×
+                    </button>
+                  </div>
+                  <div style={styles.threadListMobile}>
+                    {roomThreads.map((t) => {
+                      const isCurrent = t.id === activeThread?.id;
+                      return (
+                        <div
+                          key={t.id}
+                          onClick={() => handleSelectThread(t.id)}
+                          style={{
+                            ...styles.threadChipMobile,
+                            ...(isCurrent ? styles.threadItemActive : {}),
+                          }}
+                        >
+                          <div style={styles.threadMain}>
+                            <div style={styles.threadTitle}>{t.title || 'Untitled'}</div>
+                            <div style={styles.threadMeta}>
+                              {t.messages.length} msg · {formatThreadDate(t.updatedAt)}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteThread(t.id);
+                            }}
+                            style={styles.threadDeleteBtn}
+                            title="Delete thread"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </aside>
+              )}
+
               <div style={styles.messages}>
                 {activeMessages.length === 0 ? (
                   <div style={styles.emptyChat}>
@@ -1159,6 +1231,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                       key={msg.id}
                       style={{
                         ...styles.bubble,
+                        maxWidth: isMobile ? '92%' : '76%',
                         ...(msg.role === 'user' ? styles.userBubble : styles.aiBubble),
                       }}
                     >
@@ -1177,14 +1250,21 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                   ))
                 )}
                 {loading && (
-                  <div style={{ ...styles.bubble, ...styles.aiBubble, opacity: 0.7 }}>
+                  <div
+                    style={{
+                      ...styles.bubble,
+                      maxWidth: isMobile ? '92%' : '76%',
+                      ...styles.aiBubble,
+                      opacity: 0.7,
+                    }}
+                  >
                     Thinking…
                   </div>
                 )}
                 <div ref={bottomRef} />
               </div>
 
-              {showHistory && (
+              {showHistory && !isMobile && (
                 <aside style={styles.historyDrawer} aria-label="Chat history">
                   <div style={styles.historyHeader}>
                     <span style={styles.historyTitle}>Threads</span>
@@ -1299,14 +1379,15 @@ const styles = {
     minHeight: 'calc(100dvh - 48px)',
   },
   header: {
-    // keep your existing header styles
+    display: 'flex',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: '16px',
+    marginBottom: '24px',
   },
-  headerMobile: {
-    // keep your existing headerMobile styles
-  },
-  headerLeft: {
-    // keep your existing headerLeft styles
-  },
+  headerMobile: { gap: '12px', marginBottom: '16px' },
+  headerLeft: { flex: '1 1 280px', minWidth: 0 },
   eyebrowRow: {
     display: 'flex',
     alignItems: 'center',
@@ -1315,8 +1396,144 @@ const styles = {
     gap: '6px',
     marginBottom: '7px',
   },
-  // ...keep headerActions, menuBtn, backBtn, secondaryBtn, crumbBtn, crumbSep, title, titleMobile, subtitle, etc...
-
+  headerActions: { display: 'flex', alignItems: 'center', flexWrap: 'nowrap', gap: '10px', flexShrink: 0, paddingTop: '18px' },
+  headerActionsMobile: { paddingTop: 0, flexWrap: 'wrap' },
+  menuBtn: {
+    padding: '2px 8px',
+    borderRadius: '6px',
+    border: '1px solid var(--line, rgba(232,224,210,0.14))',
+    background: 'transparent',
+    color: 'var(--text, #ede6d8)',
+    cursor: 'pointer',
+    marginRight: '4px',
+  },
+  backBtn: {
+    height: '40px',
+    padding: '0 14px',
+    borderRadius: '9px',
+    border: '1px solid var(--line, rgba(232,224,210,0.16))',
+    background: 'var(--panel, #1e1915)',
+    color: 'var(--text, #ede6d8)',
+    fontSize: '13px',
+    fontWeight: 600,
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+  },
+  secondaryBtn: {
+    height: '40px',
+    padding: '0 15px',
+    borderRadius: '9px',
+    border: '1px solid rgba(201, 122, 64, 0.45)',
+    background: 'rgba(201, 122, 64, 0.14)',
+    color: '#f4efe6',
+    fontWeight: 700,
+    fontSize: '13px',
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+  },
+  crumbBtn: {
+    background: 'none',
+    border: 'none',
+    padding: 0,
+    fontSize: '11px',
+    fontWeight: 700,
+    textTransform: 'uppercase',
+    letterSpacing: '1.8px',
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+  },
+  crumbSep: { color: 'var(--muted, #8c8070)', fontSize: '11px' },
+  title: { margin: 0, fontSize: '32px', lineHeight: 1.15, letterSpacing: '-0.02em', color: 'var(--text, #ede6d8)' },
+  titleMobile: { fontSize: '26px' },
+  subtitle: { margin: '6px 0 0', fontSize: '14px', color: 'var(--muted, #a39787)' },
+  primaryBtn: {
+    height: '40px',
+    padding: '0 16px',
+    borderRadius: '9px',
+    border: '1px solid rgba(201, 122, 64, 0.45)',
+    background: 'var(--accent-warm, #c97a40)',
+    color: '#16120f',
+    fontWeight: 700,
+    fontSize: '13px',
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+  },
+  formCard: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '10px',
+    padding: '18px',
+    marginBottom: '20px',
+    borderRadius: '14px',
+    background: 'var(--panel, #1e1915)',
+    border: '1px solid var(--line, rgba(232,224,210,0.14))',
+  },
+  splitRow: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px' },
+  input: {
+    width: '100%',
+    padding: '10px 12px',
+    borderRadius: '9px',
+    border: '1px solid var(--line, rgba(232,224,210,0.14))',
+    background: '#14100d',
+    color: 'var(--text, #ede6d8)',
+    fontSize: '14px',
+    boxSizing: 'border-box',
+  },
+  saveBtn: {
+    alignSelf: 'flex-start',
+    padding: '9px 18px',
+    borderRadius: '9px',
+    border: 'none',
+    background: 'var(--accent, #6b8e67)',
+    color: '#16120f',
+    fontWeight: 700,
+    fontSize: '13px',
+    cursor: 'pointer',
+  },
+  grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '14px' },
+  card: {
+    padding: '18px',
+    borderRadius: '14px',
+    background: 'var(--panel, #1e1915)',
+    border: '1px solid var(--line, rgba(232,224,210,0.12))',
+    cursor: 'pointer',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '10px',
+  },
+  cardTop: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' },
+  cardTitle: { margin: 0, fontSize: '18px', color: 'var(--text, #ede6d8)' },
+  roleText: { fontSize: '12px', color: 'var(--accent-warm, #c97a40)', marginTop: '3px' },
+  cardDesc: { margin: 0, fontSize: '13px', lineHeight: 1.5, color: '#c7bcab', flex: 1 },
+  metaRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px', marginTop: '4px' },
+  badge: { fontSize: '11px', padding: '4px 9px', borderRadius: '999px', background: 'rgba(232, 224, 210, 0.08)', color: '#ede6d8' },
+  modelBadge: {
+    fontSize: '11px',
+    padding: '4px 9px',
+    borderRadius: '999px',
+    border: '1px solid rgba(201, 122, 64, 0.45)',
+    background: 'rgba(201, 122, 64, 0.14)',
+    color: '#f4efe6',
+  },
+  chatQuickBtn: {
+    padding: '4px 10px',
+    borderRadius: '999px',
+    border: '1px solid var(--line, rgba(232,224,210,0.2))',
+    background: 'transparent',
+    color: 'var(--text, #ede6d8)',
+    fontSize: '11px',
+    fontWeight: 600,
+    cursor: 'pointer',
+  },
+  deleteBtn: { background: 'transparent', border: 'none', color: 'var(--muted, #8c8070)', fontSize: '18px', lineHeight: 1, cursor: 'pointer', padding: '0 4px' },
+  emptyCard: {
+    padding: '28px',
+    borderRadius: '14px',
+    border: '1px dashed var(--line, rgba(232,224,210,0.2))',
+    color: 'var(--muted, #a39787)',
+    fontSize: '14px',
+    textAlign: 'center',
+  },
   workspaceShell: {
     flex: 1,
     display: 'flex',
@@ -1333,5 +1550,205 @@ const styles = {
     minHeight: '380px',
     marginBottom: '12px',
   },
-  // ...keep rosterPane, chatMain, messages, inputBar, etc...
+  rosterPane: {
+    width: '235px',
+    flexShrink: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    background: '#171310',
+    borderRight: '1px solid var(--line, rgba(232,224,210,0.12))',
+    padding: '10px',
+    gap: '8px',
+  },
+  rosterPaneMobile: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRight: 'none',
+    borderBottom: '1px solid var(--line, rgba(232,224,210,0.12))',
+    padding: '8px 10px',
+    gap: '6px',
+    overflowX: 'auto',
+  },
+  pinnedTeamBtn: {
+    width: '100%',
+    textAlign: 'left',
+    padding: '10px 12px',
+    borderRadius: '10px',
+    border: '1px solid rgba(201, 122, 64, 0.35)',
+    background: 'rgba(201, 122, 64, 0.08)',
+    color: '#f4efe6',
+    cursor: 'pointer',
+    flexShrink: 0,
+  },
+  rosterLabel: {
+    fontSize: '10px',
+    fontWeight: 700,
+    textTransform: 'uppercase',
+    letterSpacing: '1.4px',
+    color: 'var(--muted, #8c8070)',
+    padding: '2px 4px 0',
+  },
+  rosterList: { flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px' },
+  rosterListMobile: { flex: 'none', flexDirection: 'row', overflowY: 'hidden', overflowX: 'auto', gap: '6px' },
+  rosterItem: {
+    width: '100%',
+    textAlign: 'left',
+    padding: '9px 11px',
+    borderRadius: '9px',
+    border: '1px solid transparent',
+    background: 'transparent',
+    color: '#c7bcab',
+    cursor: 'pointer',
+    flexShrink: 0,
+  },
+  rosterChipMobile: {
+    width: 'auto',
+    padding: '6px 11px',
+    borderRadius: '999px',
+    border: '1px solid rgba(232, 224, 210, 0.14)',
+  },
+  rosterItemActive: { borderColor: 'rgba(201, 122, 64, 0.55)', background: 'rgba(201, 122, 64, 0.2)', color: '#f4efe6' },
+  rosterName: { fontSize: '13px', fontWeight: 700, whiteSpace: 'nowrap' },
+  rosterSub: { fontSize: '11px', color: 'var(--muted, #a39787)', marginTop: '2px', whiteSpace: 'nowrap' },
+  rosterEmpty: { fontSize: '12px', color: 'var(--muted, #8c8070)', padding: '8px', whiteSpace: 'nowrap' },
+  chatMain: { flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' },
+  chatControlBar: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: '10px',
+    padding: '12px 16px',
+    background: '#1a1512',
+    borderBottom: '1px solid var(--line, rgba(232,224,210,0.12))',
+  },
+  controlGroup: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' },
+  controlLabel: { fontSize: '12px', color: 'var(--muted, #a39787)' },
+  controlSelect: {
+    padding: '5px 9px',
+    borderRadius: '8px',
+    border: '1px solid var(--line, rgba(232,224,210,0.16))',
+    background: '#14100d',
+    color: 'var(--text, #ede6d8)',
+    fontSize: '12px',
+  },
+  toggleLabel: { display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#c7bcab', cursor: 'pointer' },
+  clearBtn: {
+    height: '30px',
+    padding: '0 10px',
+    borderRadius: '8px',
+    border: '1px solid var(--line, rgba(232,224,210,0.14))',
+    background: 'transparent',
+    color: 'var(--muted, #a39787)',
+    fontSize: '11px',
+    cursor: 'pointer',
+  },
+  historyToggleBtn: {
+    height: '30px',
+    padding: '0 11px',
+    borderRadius: '8px',
+    border: '1px solid var(--line, rgba(232,224,210,0.18))',
+    background: 'rgba(232, 224, 210, 0.05)',
+    color: '#ede6d8',
+    fontSize: '12px',
+    fontWeight: 600,
+    cursor: 'pointer',
+  },
+  historyToggleActive: { borderColor: 'rgba(201, 122, 64, 0.55)', background: 'rgba(201, 122, 64, 0.18)', color: '#f4efe6' },
+  newThreadBtn: {
+    height: '30px',
+    padding: '0 11px',
+    borderRadius: '8px',
+    border: '1px solid rgba(201, 122, 64, 0.45)',
+    background: 'rgba(201, 122, 64, 0.16)',
+    color: '#f4efe6',
+    fontSize: '12px',
+    fontWeight: 600,
+    cursor: 'pointer',
+  },
+  chatBody: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'row', overflow: 'hidden' },
+  historyDrawer: {
+    width: '220px',
+    flexShrink: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    background: '#171310',
+    borderLeft: '1px solid var(--line, rgba(232,224,210,0.12))',
+  },
+  historyDrawerMobile: {
+    position: 'fixed',
+    left: '12px',
+    right: '12px',
+    bottom: '76px',
+    maxHeight: '42dvh',
+    zIndex: 60,
+    display: 'flex',
+    flexDirection: 'column',
+    borderRadius: '14px',
+    background: '#171310',
+    border: '1px solid rgba(201, 122, 64, 0.4)',
+    boxShadow: '0 14px 36px rgba(0, 0, 0, 0.65)',
+    overflow: 'hidden',
+  },
+  historyHeader: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: '10px 12px',
+    borderBottom: '1px solid var(--line, rgba(232,224,210,0.1))',
+  },
+  historyTitle: { fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '1.2px', color: 'var(--muted, #a39787)' },
+  threadList: { flex: 1, overflowY: 'auto', padding: '8px', display: 'flex', flexDirection: 'column', gap: '4px' },
+  threadListMobile: { overflowY: 'auto', padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px' },
+  threadItem: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', padding: '8px 10px', borderRadius: '9px', cursor: 'pointer', color: '#c7bcab' },
+  threadChipMobile: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '8px',
+    padding: '9px 12px',
+    borderRadius: '10px',
+    border: '1px solid rgba(232, 224, 210, 0.1)',
+    background: '#1e1915',
+    cursor: 'pointer',
+    color: '#c7bcab',
+  },
+  threadItemActive: { background: 'rgba(201, 122, 64, 0.18)', color: '#f4efe6' },
+  threadMain: { minWidth: 0, flex: 1 },
+  threadTitle: { fontSize: '12px', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
+  threadMeta: { fontSize: '10px', color: 'var(--muted, #8c8070)', marginTop: '2px' },
+  threadDeleteBtn: { background: 'transparent', border: 'none', color: 'var(--muted, #8c8070)', fontSize: '16px', lineHeight: 1, cursor: 'pointer', padding: '0 4px' },
+  messages: { flex: 1, minWidth: 0, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' },
+  emptyChat: { margin: 'auto', maxWidth: '420px', textAlign: 'center', color: 'var(--muted, #a39787)', fontSize: '13px', lineHeight: 1.5 },
+  bubble: { padding: '11px 14px', borderRadius: '14px', fontSize: '14px', lineHeight: 1.55, wordBreak: 'normal', overflowWrap: 'break-word' },
+  userBubble: { alignSelf: 'flex-end', background: '#3a4d39', color: '#f4efe6', border: '1px solid rgba(107, 142, 103, 0.35)' },
+  aiBubble: { alignSelf: 'flex-start', background: '#26201b', color: 'var(--text, #ede6d8)', border: '1px solid rgba(232, 224, 210, 0.08)' },
+  senderHeader: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px', fontSize: '12px', marginBottom: '5px' },
+  senderRole: { color: 'var(--accent-warm, #c97a40)', fontSize: '11px' },
+  msgMeta: { marginTop: '6px', fontSize: '11px', color: 'var(--muted, #8c8070)' },
+  approvalBar: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: '10px',
+    padding: '12px 16px',
+    background: 'rgba(201, 122, 64, 0.12)',
+    borderTop: '1px solid rgba(201, 122, 64, 0.35)',
+  },
+  approvalText: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', fontSize: '13px', color: '#f4efe6' },
+  approvalActions: { display: 'flex', gap: '8px' },
+  inputBar: { display: 'flex', gap: '8px', padding: '12px', borderTop: '1px solid var(--line, rgba(232,224,210,0.12))', background: '#1a1512' },
+  chatInput: {
+    flex: 1,
+    minWidth: 0,
+    padding: '11px 14px',
+    borderRadius: '10px',
+    border: '1px solid rgba(232, 224, 210, 0.14)',
+    background: '#14100d',
+    color: 'var(--text, #ede6d8)',
+    fontSize: '15px',
+    outline: 'none',
+  },
 };
