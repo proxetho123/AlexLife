@@ -540,8 +540,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
 
 const styles = {
   page: {
-    maxWidth: '1080px',
-    margin: '0 auto',
+    width: '100%',
   },
   header: {
     display: 'flex',

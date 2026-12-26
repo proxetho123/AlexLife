@@ -128,9 +128,9 @@
 }
 
 .page {
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 48px 54px 64px;
+  max-width: none;
+  margin: 0;
+  padding: 28px 54px 64px;
 }
 
 .page-header {
@@ -731,7 +731,7 @@ select {
     padding-bottom: 78px;
   }
   .page {
-    padding: 28px 16px 24px;
+    padding: 18px 16px 24px;
   }
   .page-header {
     min-height: 68px;
