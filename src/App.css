@@ -879,33 +879,31 @@ select {
 }
 
 /* Floating Sub-Hub Popup animations */
-@keyframes backdropFadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes subhubPopIn {
-  from {
-    opacity: 0;
-    transform: translateY(14px) scale(0.92);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
 .subhub-backdrop {
-  animation: backdropFadeIn 160ms ease-out forwards;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.subhub-backdrop.is-open {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .subhub-menu {
   transform-origin: bottom left;
-  animation: subhubPopIn 320ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  opacity: 0;
+  transform: translateY(14px) scale(0.94);
+  pointer-events: none;
+  transition:
+    opacity 0.2s ease,
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.subhub-menu.is-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
 }
 
 .subhub-item:hover {
@@ -931,36 +929,11 @@ select {
 /* Respect accessibility settings */
 @media (prefers-reduced-motion: reduce) {
   .main-content > *,
-  .push-toast,
-  .subhub-backdrop,
-  .subhub-menu {
+  .push-toast {
     animation: none;
   }
+  .subhub-backdrop,
+  .subhub-menu {
+    transition: none;
+  }
 }
-
-.subhub-backdrop {
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.2s ease;
-}
-
-.subhub-backdrop.is-open {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.subhub-menu {
-  opacity: 0;
-  transform: translateY(14px) scale(0.96);
-  pointer-events: none;
-  transition:
-    opacity 0.2s ease,
-    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.subhub-menu.is-open {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-  pointer-events: auto;
-}
-
