@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState } from 'react'
+import { Component, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import './App.css'
 import { supabase } from './supabaseClient'
 import { enablePushNotifications } from './enablePush.js'
@@ -8,9 +8,10 @@ import { Tasks } from './components/Tasks'
 import { Notes } from './components/Notes'
 import { Trackers } from './components/Trackers'
 import { useLocalStorage } from './hooks/useLocalStorage'
-import Alex from './components/Alex'
-import AlexTeams from './components/AlexTeams'
-import Settings from './components/Settings'
+
+const Alex = lazy(() => import('./components/Alex'))
+const AlexTeams = lazy(() => import('./components/AlexTeams'))
+const Settings = lazy(() => import('./components/Settings'))
 
 function createTemporaryId(type) {
   return `temp-${type}-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`}`
@@ -578,37 +579,39 @@ export default function App() {
 
       <main className="main-content" style={{ position: 'relative' }}>
         {syncError && <div className="sync-error">{syncError}</div>}
-        <ErrorBoundary key={`${activeTab}-${todaySubTab}-${workSubTab}-${alexSubTab}`}>
-          {activeTab === 'today' && (
-            <>
-              {todaySubTab === 'overview' && <Today tasks={tasks} addTask={addTask} updateTask={updateTask} />}
-              {todaySubTab === 'tasks' && <Tasks tasks={tasks} addTask={addTask} updateTask={updateTask} deleteTask={deleteTask} />}
-              {todaySubTab === 'notes' && <Notes notes={notes} addNote={addNote} deleteNote={deleteNote} />}
-              {todaySubTab === 'trackers' && <Trackers trackers={trackers} addTracker={addTracker} updateTracker={updateTracker} deleteTracker={deleteTracker} />}
-            </>
-          )}
-          {activeTab === 'work' && (
-            <>
-              {workSubTab === 'invoices' && <Invoices />}
-            </>
-          )}
-          {activeTab === 'alex' && (
-            alexSubTab === 'daily'
-              ? <Alex sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
-              : <AlexTeams sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
-          )}
-          {activeTab === 'settings' && (
-            <Settings
-              pushEnabled={pushEnabled}
-              pushPermission={pushPermission}
-              isUpdatingPush={isUpdatingPush}
-              onEnablePush={handleEnablePush}
-              onSendTestPing={handleTestPing}
-              onMutePush={handleMutePush}
-              onSignOut={() => supabase.auth.signOut()}
-            />
-          )}
-        </ErrorBoundary>
+        <Suspense fallback={<div className="page">Loading...</div>}>
+          <ErrorBoundary key={`${activeTab}-${todaySubTab}-${workSubTab}-${alexSubTab}`}>
+            {activeTab === 'today' && (
+              <>
+                {todaySubTab === 'overview' && <Today tasks={tasks} addTask={addTask} updateTask={updateTask} />}
+                {todaySubTab === 'tasks' && <Tasks tasks={tasks} addTask={addTask} updateTask={updateTask} deleteTask={deleteTask} />}
+                {todaySubTab === 'notes' && <Notes notes={notes} addNote={addNote} deleteNote={deleteNote} />}
+                {todaySubTab === 'trackers' && <Trackers trackers={trackers} addTracker={addTracker} updateTracker={updateTracker} deleteTracker={deleteTracker} />}
+              </>
+            )}
+            {activeTab === 'work' && (
+              <>
+                {workSubTab === 'invoices' && <Invoices />}
+              </>
+            )}
+            {activeTab === 'alex' && (
+              alexSubTab === 'daily'
+                ? <Alex sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
+                : <AlexTeams sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
+            )}
+            {activeTab === 'settings' && (
+              <Settings
+                pushEnabled={pushEnabled}
+                pushPermission={pushPermission}
+                isUpdatingPush={isUpdatingPush}
+                onEnablePush={handleEnablePush}
+                onSendTestPing={handleTestPing}
+                onMutePush={handleMutePush}
+                onSignOut={() => supabase.auth.signOut()}
+              />
+            )}
+          </ErrorBoundary>
+        </Suspense>
       </main>
 
       <SubHubPopup
