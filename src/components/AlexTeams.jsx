@@ -1456,15 +1456,17 @@ const styles = {
     flex: 1,
   },
   pageChatDesktop: {
-    height: '100%',
-    paddingBottom: '28px',
-    overflow: 'hidden',
-  },
-  pageChatMobile: {
-    height: '100%',
-    paddingBottom: '12px',
-    overflow: 'hidden',
-  },
+  height: 'calc(100dvh - 48px)',
+  maxHeight: 'calc(100dvh - 48px)',
+  paddingBottom: '28px',
+  overflow: 'hidden',
+},
+pageChatMobile: {
+  height: 'calc(100dvh - 48px)',
+  maxHeight: 'calc(100dvh - 48px)',
+  paddingBottom: '12px',
+  overflow: 'hidden',
+},
   header: {
     display: 'flex',
     flexWrap: 'wrap',
