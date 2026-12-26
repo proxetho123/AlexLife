@@ -1,4 +1,4 @@
-import { Component, useEffect, useState } from 'react'
+import { Component, useEffect, useRef, useState } from 'react'
 import './App.css'
 import { supabase } from './supabaseClient'
 import { enablePushNotifications } from './enablePush.js'
@@ -88,14 +88,138 @@ export default function App() {
   const [notes, setNotes] = useLocalStorage('alexlife.notes', [])
   const [trackers, setTrackers] = useLocalStorage('alexlife.trackers', [])
   const [syncError, setSyncError] = useState('')
+  const [pushEnabled, setPushEnabled] = useState(false)
+  const [pushSubscription, setPushSubscription] = useState(null)
+  const [pushMenuOpen, setPushMenuOpen] = useState(false)
+  const [pushToast, setPushToast] = useState('')
+  const pushToastTimer = useRef(null)
+  const pushMenuRef = useRef(null)
+  const mobilePushMenuRef = useRef(null)
+
+  const showPushToast = (message) => {
+    setPushToast(message)
+    if (pushToastTimer.current) window.clearTimeout(pushToastTimer.current)
+    pushToastTimer.current = window.setTimeout(() => setPushToast(''), 3000)
+  }
 
   const handleEnablePush = async () => {
+    if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
+      showPushToast('Allow notifications in browser/iPhone Settings.')
+      return
+    }
+
+    showPushToast("Click 'Allow' on the prompt to enable Alex check-ins")
     try {
       const subscription = await enablePushNotifications()
-      console.log('PUSH SUBSCRIPTION:', JSON.stringify(subscription))
-      alert('Notifications enabled! Check console for subscription JSON.')
+      setPushSubscription(subscription)
+      setPushEnabled(true)
+      showPushToast('Check-ins enabled!')
     } catch (err) {
-      alert(err.message)
+      showPushToast(err.message)
+    }
+  }
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || typeof Notification === 'undefined' || Notification.permission !== 'granted') {
+      setPushEnabled(false)
+      setPushSubscription(null)
+      return
+    }
+
+    let cancelled = false
+    navigator.serviceWorker.ready
+      .then((registration) => registration.pushManager.getSubscription())
+      .then((subscription) => {
+        if (cancelled) return
+        setPushSubscription(subscription)
+        setPushEnabled(Boolean(subscription))
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPushSubscription(null)
+          setPushEnabled(false)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!pushMenuOpen) return
+    const handleOutsideClick = (event) => {
+      if (
+        !pushMenuRef.current?.contains(event.target) &&
+        !mobilePushMenuRef.current?.contains(event.target)
+      ) {
+        setPushMenuOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', handleOutsideClick)
+    return () => document.removeEventListener('pointerdown', handleOutsideClick)
+  }, [pushMenuOpen])
+
+  useEffect(() => {
+    return () => {
+      if (pushToastTimer.current) window.clearTimeout(pushToastTimer.current)
+    }
+  }, [])
+
+  const handlePushBellClick = () => {
+    if (pushEnabled) {
+      setPushMenuOpen((open) => !open)
+      return
+    }
+    handleEnablePush()
+  }
+
+  const handleTestPing = async () => {
+    setPushMenuOpen(false)
+    try {
+      const response = await fetch('/api/checkin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: 'AlexLife Test Ping',
+          body: 'This is a test check-in from AlexLife.',
+          url: '/',
+        }),
+      })
+
+      if (!response.ok) throw new Error('Check-in endpoint is protected')
+      showPushToast('Test ping sent!')
+    } catch {
+      try {
+        const registration = await navigator.serviceWorker.ready
+        await registration.showNotification('AlexLife Test Ping', {
+          body: 'This is a test check-in from AlexLife.',
+          icon: '/icons.jpg',
+          badge: '/icons.jpg',
+          data: { url: '/' },
+        })
+        showPushToast('Test ping sent!')
+      } catch (err) {
+        showPushToast(err.message || 'Could not send test ping.')
+      }
+    }
+  }
+
+  const handleMutePush = async () => {
+    setPushMenuOpen(false)
+    try {
+      let subscription = pushSubscription
+      if (!subscription && 'serviceWorker' in navigator) {
+        const registration = await navigator.serviceWorker.ready
+        subscription = await registration.pushManager.getSubscription()
+      }
+      const unsubscribed = subscription ? await subscription.unsubscribe() : false
+      if (!unsubscribed) throw new Error('Could not mute check-ins.')
+      setPushSubscription(null)
+      setPushEnabled(false)
+      showPushToast('Check-ins muted')
+    } catch (err) {
+      showPushToast(err.message || 'Could not mute check-ins.')
     }
   }
 
@@ -341,6 +465,24 @@ export default function App() {
   return (
 
        <div className={sidebarOpen ? 'app-shell' : 'app-shell sidebar-hidden'}>
+      <div className="mobile-bell-wrap" ref={mobilePushMenuRef}>
+        <button
+          type="button"
+          className={`mobile-bell-btn${pushEnabled ? ' active' : ''}`}
+          onClick={handlePushBellClick}
+          title={pushEnabled ? 'Check-in options' : 'Enable Check-ins'}
+          aria-label={pushEnabled ? 'Check-in options' : 'Enable Check-ins'}
+          aria-expanded={pushMenuOpen}
+        >
+          🔔
+        </button>
+        {pushMenuOpen && (
+          <div className="push-popover mobile-push-popover" role="menu">
+            <button type="button" role="menuitem" onClick={handleTestPing}>Send test ping</button>
+            <button type="button" role="menuitem" onClick={handleMutePush}>Mute check-ins</button>
+          </div>
+        )}
+      </div>
       <aside className="sidebar">
         <div className="brand" style={{ justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -368,7 +510,23 @@ export default function App() {
         <div className="sidebar-footer">
           <div className="avatar">CN</div>
           <div><strong>Calvin</strong><small>Personal space</small></div>
-          <button className="logout-button" onClick={handleEnablePush} title="Enable Check-ins" aria-label="Enable Check-ins">🔔</button>
+          <div className="push-bell-wrap" ref={pushMenuRef}>
+            <button
+              className={`logout-button push-bell${pushEnabled ? ' active' : ''}`}
+              onClick={handlePushBellClick}
+              title={pushEnabled ? 'Check-in options' : 'Enable Check-ins'}
+              aria-label={pushEnabled ? 'Check-in options' : 'Enable Check-ins'}
+              aria-expanded={pushMenuOpen}
+            >
+              🔔
+            </button>
+            {pushMenuOpen && (
+              <div className="push-popover" role="menu">
+                <button type="button" role="menuitem" onClick={handleTestPing}>Send test ping</button>
+                <button type="button" role="menuitem" onClick={handleMutePush}>Mute check-ins</button>
+              </div>
+            )}
+          </div>
           <button className="logout-button" onClick={() => supabase.auth.signOut()} title="Sign out" aria-label="Sign out">↗</button>
         </div>
       </aside>
@@ -397,6 +555,11 @@ export default function App() {
           </button>
         ))}
       </nav>
+      {pushToast && (
+        <div className="push-toast" role="status" aria-live="polite">
+          {pushToast}
+        </div>
+      )}
     </div>
   )
 }
