@@ -187,31 +187,16 @@ export default function App() {
 
   const handleTestPing = async () => {
     try {
-      const response = await fetch('/api/checkin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: 'AlexLife Test Ping',
-          body: 'This is a test check-in from AlexLife.',
-          url: '/',
-        }),
+      const registration = await navigator.serviceWorker.ready
+      await registration.showNotification('AlexLife Test Ping', {
+        body: 'This is a test check-in from AlexLife.',
+        icon: '/icons.jpg',
+        badge: '/icons.jpg',
+        data: { url: '/' },
       })
-
-      if (!response.ok) throw new Error('Check-in endpoint is protected')
       showPushToast('Test ping sent!')
-    } catch {
-      try {
-        const registration = await navigator.serviceWorker.ready
-        await registration.showNotification('AlexLife Test Ping', {
-          body: 'This is a test check-in from AlexLife.',
-          icon: '/icons.jpg',
-          badge: '/icons.jpg',
-          data: { url: '/' },
-        })
-        showPushToast('Test ping sent!')
-      } catch (err) {
-        showPushToast(err.message || 'Could not send test ping.')
-      }
+    } catch (err) {
+      showPushToast(err.message || 'Could not send test ping.')
     }
   }
 
@@ -476,8 +461,7 @@ export default function App() {
   if (!session) return <Login />
 
   return (
-
-       <div className={sidebarOpen ? 'app-shell' : 'app-shell sidebar-hidden'}>
+    <div className={sidebarOpen ? 'app-shell' : 'app-shell sidebar-hidden'}>
       <aside className="sidebar">
         <div className="brand" style={{ justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -508,7 +492,7 @@ export default function App() {
         </div>
       </aside>
 
-            <main className="main-content" style={{ position: 'relative' }}>
+      <main className="main-content" style={{ position: 'relative' }}>
         {syncError && <div className="sync-error">{syncError}</div>}
         <ErrorBoundary key={activeTab}>
           {activeTab === 'today' && <Today tasks={tasks} addTask={addTask} updateTask={updateTask} />}
