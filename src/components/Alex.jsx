@@ -148,39 +148,80 @@ export default function Alex() {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Load chats from Supabase so Mac & iPhone stay in sync
+  // Load & live-sync chats from Supabase across devices and tabs
   useEffect(() => {
     let mounted = true;
+    let channel = null;
 
-    async function loadFromSupabase() {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const uid = sessionData?.session?.user?.id;
-      if (!uid || !mounted) return;
-      setUserId(uid);
-
+    async function fetchChats(uid) {
       const { data, error } = await supabase
         .from('alex_chats')
         .select('id, title, messages, updated_at')
         .eq('user_id', uid)
         .order('updated_at', { ascending: false });
 
-      if (error || !mounted) return;
-
-      if (data && data.length > 0) {
-        const mapped = data.map((row) => ({
-          id: row.id,
-          title: row.title,
-          messages: Array.isArray(row.messages) && row.messages.length > 0 ? row.messages : [WELCOME_MSG],
-          updatedAt: new Date(row.updated_at).getTime(),
-        }));
-        setChats(mapped);
-        setActiveChatId(mapped[0].id);
+      if (error) {
+        console.error('Supabase load error:', error.message);
+        return;
       }
+      if (!mounted || !data || data.length === 0) return;
+
+      const mapped = data.map((row) => ({
+        id: row.id,
+        title: row.title,
+        messages:
+          Array.isArray(row.messages) && row.messages.length > 0
+            ? row.messages
+            : [WELCOME_MSG],
+        updatedAt: new Date(row.updated_at).getTime(),
+      }));
+
+      setChats(mapped);
+      setActiveChatId((prev) =>
+        mapped.some((c) => c.id === prev) ? prev : mapped[0].id
+      );
     }
 
-    loadFromSupabase();
+    async function initSync() {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const uid = sessionData?.session?.user?.id;
+      if (!uid || !mounted) return;
+      setUserId(uid);
+
+      await fetchChats(uid);
+
+      // Live Realtime sync across Mac, iPhone, and other tabs
+      channel = supabase
+        .channel('alex-chats-sync')
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'alex_chats',
+            filter: `user_id=eq.${uid}`,
+          },
+          () => {
+            fetchChats(uid);
+          }
+        )
+        .subscribe();
+
+      // Refresh immediately when switching back to this tab or phone app
+      const onFocus = () => fetchChats(uid);
+      window.addEventListener('focus', onFocus);
+
+      return () => {
+        window.removeEventListener('focus', onFocus);
+      };
+    }
+
+    const cleanupPromise = initSync();
+
     return () => {
       mounted = false;
+      if (channel) supabase.removeChannel(channel);
+      cleanupPromise?.then((fn) => fn?.());
     };
   }, []);
 
@@ -208,13 +249,14 @@ export default function Alex() {
 
   async function syncChatToSupabase(chat) {
     if (!userId || !chat) return;
-    await supabase.from('alex_chats').upsert({
+    const { error } = await supabase.from('alex_chats').upsert({
       id: chat.id,
       user_id: userId,
       title: chat.title,
       messages: chat.messages,
       updated_at: new Date(chat.updatedAt).toISOString(),
     });
+    if (error) console.error('Supabase sync error:', error.message);
   }
 
   function handleNewChat() {
@@ -603,9 +645,6 @@ const styles = {
     background: 'var(--panel-2, #26201b)',
     color: 'var(--text, #ede6d8)',
     border: '1px solid rgba(232, 224, 210, 0.07)',
-  },
-  bubbleText: {
-    margin: 0,
   },
   modelTag: {
     marginTop: '6px',
