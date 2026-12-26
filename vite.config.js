@@ -6,16 +6,8 @@ function getAppVersion() {
   const now = new Date();
   const yy = String(now.getFullYear()).slice(-2);
   const mm = String(now.getMonth() + 1).padStart(2, '0');
-
-  let count = '001';
-  try {
-    const raw = execSync('git rev-list --count HEAD', { encoding: 'utf8' }).trim();
-    count = String(Number(raw) || 1).padStart(3, '0');
-  } catch {
-    // Fallback if git isn't available during build
-  }
-
-  return `v1.${yy}.${mm}${count}`;
+  const sha = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) || 'local';
+  return `v1.${yy}.${mm}-${sha}`;
 }
 
 export default defineConfig({
