@@ -518,6 +518,27 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
               }}
             >
               <FormattedMessage content={msg.content} />
+{msg.role === 'assistant' && msg.sources?.length > 0 && (
+  <details style={{ marginTop: '8px', fontSize: '12px', color: 'var(--muted, #a39787)' }}>
+    <summary style={{ cursor: 'pointer', userSelect: 'none' }}>
+      Sources ({msg.sources.length})
+    </summary>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '6px' }}>
+      {msg.sources.map((s, idx) => (
+        <a
+          key={s.url || idx}
+          href={s.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ color: 'var(--accent-warm, #c97a40)', textDecoration: 'none' }}
+        >
+          {s.title || s.url}
+        </a>
+      ))}
+    </div>
+  </details>
+)}
+    
               {(msg.role === 'assistant' && msg.model) || msg.createdAt ? (
                 <div style={styles.modelTag}>
                   {msg.role === 'assistant' && msg.model && (
