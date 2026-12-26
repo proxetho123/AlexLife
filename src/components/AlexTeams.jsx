@@ -230,8 +230,8 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
   return (
     <section className="page" style={styles.page}>
       <header style={styles.header}>
-        <div>
-          <div style={styles.breadcrumbRow}>
+        <div style={styles.headerLeft}>
+          <div style={styles.eyebrowRow}>
             {!sidebarOpen && (
               <button
                 type="button"
@@ -240,15 +240,6 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                 aria-label="Show AlexLife menu"
               >
                 ☰
-              </button>
-            )}
-            {(activeDept || activeTeam) && (
-              <button
-                type="button"
-                onClick={handleGoBack}
-                style={styles.backBtn}
-              >
-                ← Back{activeTeam ? ` to ${activeDept.name}` : ' to Departments'}
               </button>
             )}
             <button
@@ -288,6 +279,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
               </>
             )}
           </div>
+
           <h1 style={styles.title}>
             {activeTeam ? activeTeam.name : activeDept ? activeDept.name : 'Departments'}
           </h1>
@@ -300,33 +292,40 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
           </p>
         </div>
 
-        {!activeDept && (
-          <button
-            type="button"
-            onClick={() => setShowDeptForm((v) => !v)}
-            style={styles.primaryBtn}
-          >
-            {showDeptForm ? 'Cancel' : '+ Create Department'}
-          </button>
-        )}
-        {activeDept && !activeTeam && (
-          <button
-            type="button"
-            onClick={() => setShowTeamForm((v) => !v)}
-            style={styles.primaryBtn}
-          >
-            {showTeamForm ? 'Cancel' : '+ Create Team'}
-          </button>
-        )}
-        {activeTeam && (
-          <button
-            type="button"
-            onClick={() => setShowMemberForm((v) => !v)}
-            style={styles.primaryBtn}
-          >
-            {showMemberForm ? 'Cancel' : '+ Add Member'}
-          </button>
-        )}
+        <div style={styles.headerActions}>
+          {(activeDept || activeTeam) && (
+            <button type="button" onClick={handleGoBack} style={styles.backBtn}>
+              ← Back
+            </button>
+          )}
+          {!activeDept && (
+            <button
+              type="button"
+              onClick={() => setShowDeptForm((v) => !v)}
+              style={styles.primaryBtn}
+            >
+              {showDeptForm ? 'Cancel' : '+ Create Department'}
+            </button>
+          )}
+          {activeDept && !activeTeam && (
+            <button
+              type="button"
+              onClick={() => setShowTeamForm((v) => !v)}
+              style={styles.primaryBtn}
+            >
+              {showTeamForm ? 'Cancel' : '+ Create Team'}
+            </button>
+          )}
+          {activeTeam && (
+            <button
+              type="button"
+              onClick={() => setShowMemberForm((v) => !v)}
+              style={styles.primaryBtn}
+            >
+              {showMemberForm ? 'Cancel' : '+ Add Member'}
+            </button>
+          )}
+        </div>
       </header>
 
       {/* LEVEL 1: DEPARTMENTS */}
@@ -541,58 +540,74 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
 const styles = {
   page: {
     width: '100%',
+    boxSizing: 'border-box',
   },
   header: {
     display: 'flex',
-    flexWrap: 'wrap',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: '14px',
-    marginBottom: '24px',
+    alignItems: 'center',
+    gap: '16px',
+    marginBottom: '28px',
+    minHeight: '84px',
   },
-  breadcrumbRow: {
+  headerLeft: {
+    minWidth: 0,
+    flex: 1,
+  },
+  eyebrowRow: {
     display: 'flex',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: '8px',
-    marginBottom: '10px',
+    gap: '6px',
+    marginBottom: '7px',
+    minHeight: '16px',
+  },
+  headerActions: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '10px',
+    flexShrink: 0,
   },
   menuBtn: {
-    padding: '3px 9px',
-    borderRadius: '8px',
+    padding: '2px 8px',
+    borderRadius: '6px',
     border: '1px solid var(--line, rgba(232,224,210,0.14))',
     background: 'transparent',
     color: 'var(--text, #ede6d8)',
     cursor: 'pointer',
+    marginRight: '4px',
   },
   backBtn: {
-    padding: '5px 11px',
-    borderRadius: '8px',
+    height: '40px',
+    padding: '0 14px',
+    borderRadius: '9px',
     border: '1px solid var(--line, rgba(232,224,210,0.16))',
-    background: 'rgba(232, 224, 210, 0.06)',
+    background: 'var(--panel, #1e1915)',
     color: 'var(--text, #ede6d8)',
-    fontSize: '12px',
+    fontSize: '13px',
     fontWeight: 600,
     cursor: 'pointer',
-    marginRight: '4px',
+    whiteSpace: 'nowrap',
   },
   crumbBtn: {
     background: 'none',
     border: 'none',
     padding: 0,
-    fontSize: '12px',
+    fontSize: '11px',
     fontWeight: 700,
     textTransform: 'uppercase',
-    letterSpacing: '0.08em',
+    letterSpacing: '1.8px',
     cursor: 'pointer',
+    whiteSpace: 'nowrap',
   },
   crumbSep: {
     color: 'var(--muted, #8c8070)',
-    fontSize: '12px',
+    fontSize: '11px',
   },
   title: {
     margin: 0,
-    fontSize: '30px',
+    fontSize: '32px',
+    lineHeight: 1.2,
+    letterSpacing: '-0.02em',
     color: 'var(--text, #ede6d8)',
   },
   subtitle: {
@@ -601,14 +616,16 @@ const styles = {
     color: 'var(--muted, #a39787)',
   },
   primaryBtn: {
-    padding: '10px 16px',
-    borderRadius: '10px',
+    height: '40px',
+    padding: '0 16px',
+    borderRadius: '9px',
     border: '1px solid rgba(201, 122, 64, 0.45)',
     background: 'var(--accent-warm, #c97a40)',
     color: '#16120f',
     fontWeight: 700,
     fontSize: '13px',
     cursor: 'pointer',
+    whiteSpace: 'nowrap',
   },
   formCard: {
     display: 'flex',
