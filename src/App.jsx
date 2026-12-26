@@ -9,9 +9,13 @@ import { Notes } from './components/Notes'
 import { Trackers } from './components/Trackers'
 import { useLocalStorage } from './hooks/useLocalStorage'
 
-const Alex = lazy(() => import('./components/Alex'))
-const AlexTeams = lazy(() => import('./components/AlexTeams'))
-const Settings = lazy(() => import('./components/Settings'))
+const loadAlex = () => import('./components/Alex')
+const loadAlexTeams = () => import('./components/AlexTeams')
+const loadSettings = () => import('./components/Settings')
+
+const Alex = lazy(loadAlex)
+const AlexTeams = lazy(loadAlexTeams)
+const Settings = lazy(loadSettings)
 
 function createTemporaryId(type) {
   return `temp-${type}-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`}`
@@ -73,7 +77,7 @@ const alexSubTabs = [
   { id: 'teams', label: 'Alex Teams' },
 ]
 
-function SubHubPopup({ isOpen, menuKey, items, active, onSelect, onClose }) {
+function SubHubPopup({ isOpen, menuKey, items, active, onSelect, onClose, onItemPrefetch }) {
   return (
     <>
       <div
@@ -106,6 +110,8 @@ function SubHubPopup({ isOpen, menuKey, items, active, onSelect, onClose }) {
               className="subhub-item"
               type="button"
               role="menuitem"
+              onPointerEnter={() => onItemPrefetch?.(item.id)}
+              onFocus={() => onItemPrefetch?.(item.id)}
               onClick={() => {
                 onSelect(item.id)
                 onClose()
@@ -160,6 +166,13 @@ export default function App() {
   const [openMenu, setOpenMenu] = useState(null)
 
   const handleTabClick = (tabId) => {
+    if (tabId === 'alex') {
+      loadAlexTeams()
+      loadAlex()
+    }
+    if (tabId === 'settings') {
+      loadSettings()
+    }
     if (tabId === 'today' || tabId === 'work' || tabId === 'alex') {
       setOpenMenu((prev) => (prev === tabId ? null : tabId))
       return
@@ -183,6 +196,15 @@ export default function App() {
   const [pushPermission, setPushPermission] = useState(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'default'
   )
+
+  useEffect(() => {
+    if (!session) return
+    const timer = window.setTimeout(() => {
+      loadAlexTeams()
+      loadAlex()
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [session])
 
   const showPushToast = (message) => {
     setPushToast(message)
@@ -565,6 +587,22 @@ export default function App() {
             <button
               key={tab.id}
               className={activeTab === tab.id ? 'nav-item active' : 'nav-item'}
+              onPointerEnter={() => {
+                if (tab.id === 'alex') {
+                  loadAlexTeams()
+                  loadAlex()
+                } else if (tab.id === 'settings') {
+                  loadSettings()
+                }
+              }}
+              onFocus={() => {
+                if (tab.id === 'alex') {
+                  loadAlexTeams()
+                  loadAlex()
+                } else if (tab.id === 'settings') {
+                  loadSettings()
+                }
+              }}
               onClick={() => handleTabClick(tab.id)}
             >
               <Icon name={tab.id} /><span>{tab.label}</span>
@@ -579,7 +617,7 @@ export default function App() {
 
       <main className="main-content" style={{ position: 'relative' }}>
         {syncError && <div className="sync-error">{syncError}</div>}
-        <Suspense fallback={<div className="page">Loading...</div>}>
+        <Suspense fallback={null}>
           <ErrorBoundary key={`${activeTab}-${todaySubTab}-${workSubTab}-${alexSubTab}`}>
             {activeTab === 'today' && (
               <>
@@ -643,6 +681,10 @@ export default function App() {
         menuKey="alex"
         items={alexSubTabs}
         active={alexSubTab}
+        onItemPrefetch={(id) => {
+          if (id === 'teams') loadAlexTeams()
+          if (id === 'daily') loadAlex()
+        }}
         onSelect={(id) => {
           setActiveTab('alex')
           setAlexSubTab(id)
@@ -655,6 +697,14 @@ export default function App() {
           <button
             key={tab.id}
             className={activeTab === tab.id ? 'active' : ''}
+            onPointerEnter={() => {
+              if (tab.id === 'alex') {
+                loadAlexTeams()
+                loadAlex()
+              } else if (tab.id === 'settings') {
+                loadSettings()
+              }
+            }}
             onClick={() => handleTabClick(tab.id)}
           >
             <Icon name={tab.id} /><span>{tab.mobileLabel}</span>
