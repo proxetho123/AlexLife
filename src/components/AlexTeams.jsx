@@ -4,7 +4,6 @@ import { supabase } from '../supabaseClient';
 const TEAMS_KEY = 'alexlife.teams.v1';
 const LEGACY_CHATS_KEY = 'alexlife.teams.chats.v1';
 const THREADS_KEY = 'alexlife.teams.threads.v1';
-const MAX_AUTO_HOPS = 3;
 
 const INITIAL_DEPARTMENTS = [
     {
@@ -66,6 +65,49 @@ function stripSpeakerPrefix(text, memberName) {
     }
     cleaned = cleaned.replace(/\n{1,2}\[[^\]]+\]\s*:\s*[\s\S]*$/, '').trim();
     return cleaned || text.trim();
+}
+
+function clampRelayHops(value) {
+    const numericValue = Number(value);
+    if (!Number.isFinite(numericValue)) return 3;
+    return Math.min(10, Math.max(3, Math.round(numericValue)));
+}
+
+function parseRelayHandoff(text, activeMembers) {
+    if (!text || !Array.isArray(activeMembers) || activeMembers.length === 0) {
+        return null;
+    }
+
+    const handoffText = text.trim();
+    const explicitTagMatch =
+        handoffText.match(/\[\s*(?:handoff|to)\s*[:=]\s*([^\]]+)\]/i) ||
+        handoffText.match(/\b(?:handoff(?:\s+to)?|next(?:\s+speaker)?|to)\s*[:=]\s*(?:\*\*)?([^.\n!?*]+)/i);
+    const mentionedNameMatch = handoffText.match(/(?:^|[\s@])(?:@)?([A-Za-z][A-Za-z0-9 .'-]{1,40}?)(?:,|\?|$)/);
+
+    const candidates = [
+        explicitTagMatch?.[1],
+        mentionedNameMatch?.[1],
+    ].filter(Boolean);
+
+    for (const candidate of candidates) {
+        const normalizedCandidate = candidate.trim().replace(/[*[\]_]/g, '');
+        const target = activeMembers.find((member) => {
+            const name = member.name.trim();
+            return name.toLowerCase() === normalizedCandidate.toLowerCase()
+                || normalizedCandidate.toLowerCase().includes(name.toLowerCase());
+        });
+        if (target) return target;
+    }
+
+    return null;
+}
+
+function stripRelayHandoffTag(text) {
+    if (!text) return '';
+    return text
+        .replace(/\[\s*(?:handoff|to)\s*[:=]\s*[^\]]+\]\s*/gi, '')
+        .replace(/\b(?:handoff(?:\s+to)?|next(?:\s+speaker)?)\s*[:=]\s*[A-Za-z0-9][^\n]*$/gi, '')
+        .trim();
 }
 
 function loadDepartments() {
@@ -200,10 +242,20 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     const [selectedStartMemberId, setSelectedStartMemberId] = useState('');
     const [autoRelay, setAutoRelay] = useState(false);
     const [maxRelayHops, setMaxRelayHops] = useState(3);
+    const autoRelayRef = useRef(false);
+    const maxRelayHopsRef = useRef(3);
     const [loading, setLoading] = useState(false);
     const [pendingHandoff, setPendingHandoff] = useState(null);
     const bottomRef = useRef(null);
     const chatInputRef = useRef(null);
+
+    useEffect(() => {
+        autoRelayRef.current = autoRelay;
+    }, [autoRelay]);
+
+    useEffect(() => {
+        maxRelayHopsRef.current = clampRelayHops(maxRelayHops);
+    }, [maxRelayHops]);
 
     useEffect(() => {
         try {
@@ -616,13 +668,14 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                 promptText,
                 historySnapshot
             );
+            const cleanReply = stripRelayHandoffTag(reply);
             const aiMsg = {
                 id: uid('msg'),
                 role: 'assistant',
                 senderName: targetMember.name,
                 senderRole: targetMember.role,
                 memberId: targetMember.id,
-                content: reply,
+                content: cleanReply || reply,
                 model,
                 sources,
                 searchProvider,
@@ -630,22 +683,29 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             };
             appendMessageToThread(teamChatKey, threadId, aiMsg);
 
-            const nextMember = getNextMember(targetMember.id);
+            const explicitNextMember = parseRelayHandoff(reply, activeMembers);
+            const alternatingNextMember = getNextMember(targetMember.id);
+            const nextMember =
+                explicitNextMember &&
+                explicitNextMember.id !== targetMember.id
+                    ? explicitNextMember
+                    : alternatingNextMember;
             const updatedHistory = [...historySnapshot, aiMsg];
-            const maxAllowedHops = Math.min(activeMembers.length - 1, MAX_AUTO_HOPS);
             if (!nextMember) return;
 
-            const handoffPrompt = `Context from the previous team note:\n${reply}\n\nGive your perspective as ${nextMember.name} (${nextMember.role}) in one speaker voice.`;
+            const handoffPrompt = `Context from the previous team note:\n${cleanReply || reply}\n\nGive your perspective as ${nextMember.name} (${nextMember.role}) in one speaker voice.`;
+            const nextHopsDone = hopsDone + 1;
+            const maxAllowedHops = clampRelayHops(maxRelayHopsRef.current);
 
-            if (autoRelay && hopsDone < maxAllowedHops) {
-                await runTeamMemberTurn(nextMember, handoffPrompt, hopsDone + 1, updatedHistory, threadId);
-            } else if (!autoRelay) {
+            if (autoRelayRef.current && nextHopsDone <= maxAllowedHops) {
+                await runTeamMemberTurn(nextMember, handoffPrompt, nextHopsDone, updatedHistory, threadId);
+            } else if (!autoRelayRef.current) {
                 setPendingHandoff({
                     threadId,
                     fromMember: targetMember,
                     toMemberId: nextMember.id,
                     promptText: handoffPrompt,
-                    hopsDone: hopsDone + 1,
+                    hopsDone: nextHopsDone,
                     historySnapshot: updatedHistory,
                 });
             }
@@ -1175,7 +1235,11 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                         </select>
                                         <select
                                             value={maxRelayHops}
-                                            onChange={(e) => setMaxRelayHops(Number(e.target.value))}
+                                            onChange={(e) => {
+                                                const nextValue = clampRelayHops(e.target.value);
+                                                setMaxRelayHops(nextValue);
+                                                maxRelayHopsRef.current = nextValue;
+                                            }}
                                             style={styles.controlSelect}
                                             aria-label="Max relay hops"
                                         >
@@ -1190,10 +1254,13 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                             <input
                                                 type="checkbox"
                                                 checked={autoRelay}
-                                                onChange={(e) => setAutoRelay(e.target.checked)}
+                                                onChange={(e) => {
+                                                    setAutoRelay(e.target.checked);
+                                                    autoRelayRef.current = e.target.checked;
+                                                }}
                                                 style={{ accentColor: '#c97a40', cursor: 'pointer' }}
                                             />
-                                            <span>Auto-Relay: <strong>{autoRelay ? `ON (${MAX_AUTO_HOPS})` : 'OFF'}</strong></span>
+                                            <span>Auto-Relay: <strong>{autoRelay ? `ON (${clampRelayHops(maxRelayHops)})` : 'OFF'}</strong></span>
                                         </label>
                                     </>
                                 )}
