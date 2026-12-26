@@ -66,11 +66,11 @@ const workSubTabs = [
   { id: 'invoices', label: 'Invoices' },
 ]
 
-function SubHubPopup({ isOpen, items, active, onSelect, onClose }) {
+function SubHubPopup({ items, active, onSelect, onClose }) {
   return (
     <>
       <div
-        className={`subhub-backdrop ${isOpen ? 'is-open' : ''}`}
+        className="subhub-backdrop"
         onClick={onClose}
         style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,0.28)' }}
       />
@@ -79,8 +79,6 @@ function SubHubPopup({ isOpen, items, active, onSelect, onClose }) {
         role="menu"
         style={{
           position: 'fixed',
-          bottom: '76px',
-          left: '16px',
           zIndex: 100,
           display: 'flex',
           flexDirection: 'column',
@@ -607,27 +605,29 @@ export default function App() {
         </ErrorBoundary>
       </main>
 
-      <SubHubPopup
-        isOpen={openMenu === 'today'}
-        items={todaySubTabs}
-        active={todaySubTab}
-        onSelect={(id) => {
-          setActiveTab('today')
-          setTodaySubTab(id)
-        }}
-        onClose={() => setOpenMenu(null)}
-      />
+      {openMenu === 'today' && (
+        <SubHubPopup
+          items={todaySubTabs}
+          active={todaySubTab}
+          onSelect={(id) => {
+            setActiveTab('today')
+            setTodaySubTab(id)
+          }}
+          onClose={() => setOpenMenu(null)}
+        />
+      )}
 
-      <SubHubPopup
-        isOpen={openMenu === 'work'}
-        items={workSubTabs}
-        active={workSubTab}
-        onSelect={(id) => {
-          setActiveTab('work')
-          setWorkSubTab(id)
-        }}
-        onClose={() => setOpenMenu(null)}
-      />
+      {openMenu === 'work' && (
+        <SubHubPopup
+          items={workSubTabs}
+          active={workSubTab}
+          onSelect={(id) => {
+            setActiveTab('work')
+            setWorkSubTab(id)
+          }}
+          onClose={() => setOpenMenu(null)}
+        />
+      )}
 
       <nav className="bottom-nav" aria-label="Mobile navigation">
         {mainTabs.map(tab => (

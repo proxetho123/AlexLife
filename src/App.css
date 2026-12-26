@@ -890,21 +890,39 @@ select {
   pointer-events: auto;
 }
 
+/* Floating Sub-Hub Popup animations & responsive positioning */
 .subhub-menu {
-  transform-origin: bottom left;
+  left: 244px;
+  top: 104px;
+  transform-origin: top left;
   opacity: 0;
-  transform: translateY(14px) scale(0.94);
+  transform: translateX(-8px) scale(0.95);
   pointer-events: none;
   transition:
-    opacity 0.2s ease,
-    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 0.18s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .subhub-menu.is-open {
   opacity: 1;
-  transform: translateY(0) scale(1);
+  transform: translateX(0) scale(1);
   pointer-events: auto;
 }
+
+@media (max-width: 760px) {
+  .subhub-menu {
+    top: auto;
+    bottom: 76px;
+    left: 16px;
+    transform-origin: bottom left;
+    transform: translateY(14px) scale(0.94);
+  }
+
+  .subhub-menu.is-open {
+    transform: translateY(0) scale(1);
+  }
+}
+
 
 .subhub-item:hover {
   background: rgba(232, 224, 210, 0.08) !important;
