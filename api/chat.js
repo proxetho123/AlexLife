@@ -16,8 +16,8 @@ const MODEL_CHAIN = [
   {
     id: 'gemini-helium',
     label: 'Gemini Helium',
+    provider: 'gemini',
     model: 'gemini-helium',
-
     envKey: 'GEMINI_API_KEY',
   },
   {
@@ -86,6 +86,13 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'No messages provided.' });
   }
 
+  const today = new Date().toLocaleDateString('en-SG', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+
   const details = [];
 
   for (const m of MODEL_CHAIN) {
@@ -94,6 +101,10 @@ export default async function handler(req, res) {
       details.push(`${m.label}: missing ${m.envKey}`);
       continue;
     }
+
+    const systemPrompt = `You are Alex, a personal AI assistant inside AlexLife.
+Today's date is ${today}.
+You are currently powered by ${m.label} (${m.model}). If asked what model you are, answer accurately with ${m.label} and never claim to be Claude, GPT, or an auto-switching system.`;
 
     try {
       let reply = '';
@@ -109,7 +120,12 @@ export default async function handler(req, res) {
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ contents }),
+            body: JSON.stringify({
+              systemInstruction: {
+                parts: [{ text: systemPrompt }],
+              },
+              contents,
+            }),
           }
         );
 
@@ -129,7 +145,10 @@ export default async function handler(req, res) {
           },
           body: JSON.stringify({
             model: m.model,
-            messages: chatMessages,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              ...chatMessages,
+            ],
           }),
         });
 
@@ -142,15 +161,16 @@ export default async function handler(req, res) {
         reply = data?.choices?.[0]?.message?.content || '';
       }
 
-      if (reply) {
-        return res.status(200).json({
-          reply,
-          model: m.label,
-          modelId: m.id,
-        });
+      if (!reply) {
+        details.push(`${m.label}: empty reply`);
+        continue;
       }
 
-      details.push(`${m.label}: empty response`);
+      return res.status(200).json({
+        reply,
+        model: m.id,
+        label: m.label,
+      });
     } catch (err) {
       details.push(`${m.label}: ${err.message}`);
     }
