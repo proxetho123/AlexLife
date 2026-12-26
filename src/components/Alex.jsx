@@ -127,6 +127,16 @@ function FormattedMessage({ content }) {
     </div>
   );
 }
+function formatTime(isoOrDate) {
+  if (!isoOrDate) return ''
+  const d = new Date(isoOrDate)
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toLocaleTimeString('en-SG', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  })
+}
 
 export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
   const [chats, setChats] = useState(loadLocalChats);
