@@ -822,10 +822,6 @@ select {
   .bottom-nav button.active {
     color: var(--accent);
   }
-  .bottom-nav svg {
-    width: 18px;
-    height: 18px;
-  }
   .invoice-header {
     height: 96px;
     padding: 18px 16px 12px;
@@ -878,7 +874,7 @@ select {
   transform: scale(0.95);
 }
 
-/* Floating Sub-Hub Popup animations */
+/* Floating Sub-Hub Popup animations & responsive positioning */
 .subhub-backdrop {
   opacity: 0;
   pointer-events: none;
@@ -890,10 +886,8 @@ select {
   pointer-events: auto;
 }
 
-/* Floating Sub-Hub Popup animations & responsive positioning */
 .subhub-menu {
   left: 244px;
-  top: 104px;
   transform-origin: top left;
   opacity: 0;
   transform: translateX(-8px) scale(0.95);
@@ -901,6 +895,14 @@ select {
   transition:
     opacity 0.18s ease,
     transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.subhub-menu.subhub-today {
+  top: 104px;
+}
+
+.subhub-menu.subhub-work {
+  top: 155px;
 }
 
 .subhub-menu.is-open {
@@ -913,16 +915,24 @@ select {
   .subhub-menu {
     top: auto;
     bottom: 76px;
-    left: 16px;
-    transform-origin: bottom left;
+    transform-origin: bottom center;
     transform: translateY(14px) scale(0.94);
+  }
+
+  .subhub-menu.subhub-today {
+    top: auto;
+    left: 12px;
+  }
+
+  .subhub-menu.subhub-work {
+    top: auto;
+    left: calc(25% + 8px);
   }
 
   .subhub-menu.is-open {
     transform: translateY(0) scale(1);
   }
 }
-
 
 .subhub-item:hover {
   background: rgba(232, 224, 210, 0.08) !important;
