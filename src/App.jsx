@@ -17,10 +17,7 @@ function createTemporaryId(type) {
 
 const icons = {
   today: <><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M8 2v4M16 2v4M3 9h18"/></>,
-  tasks: <><rect x="3" y="4" width="18" height="17" rx="3"/><path d="m7 12 3 3 7-7"/></>,
-  notes: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></>,
-  trackers: <><path d="M4 20V10M10 20V4M16 20v-7M22 20V7"/></>,
-  invoices: <><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 7h10M7 11h10M7 15h6M7 18h4"/></>,
+  work: <><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M2 13h20"/></>,
   alex: <><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></>,
   settings: <><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.82 1.82-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.04 1.56V20h-2.58v-.08a1.7 1.7 0 0 0-1.04-1.56 1.7 1.7 0 0 0-1.88.34l-.06.06-1.82-1.82.06-.06A1.7 1.7 0 0 0 7.98 15a1.7 1.7 0 0 0-1.56-1.04H6v-2.58h.42A1.7 1.7 0 0 0 7.98 10a1.7 1.7 0 0 0-.34-1.88l-.06-.06 1.82-1.82.06.06A1.7 1.7 0 0 0 11.34 6a1.7 1.7 0 0 0 1.04-1.56V4h2.58v.44A1.7 1.7 0 0 0 16 6a1.7 1.7 0 0 0 1.88-.34l.06-.06 1.82 1.82-.06.06A1.7 1.7 0 0 0 19.34 10a1.7 1.7 0 0 0 1.56 1.04H21v2.58h-.1A1.7 1.7 0 0 0 19.4 15Z"/></>,
 }
@@ -51,15 +48,66 @@ class ErrorBoundary extends Component {
   }
 }
 
-const tabs = [
-  { id: 'today', label: 'Today' },
-  { id: 'tasks', label: 'Tasks & Time' },
-  { id: 'notes', label: 'Notes & Ideas' },
-  { id: 'trackers', label: 'Trackers' },
-  { id: 'invoices', label: 'Invoices' },
-  { id: 'alex', label: 'Alex' },
-  { id: 'settings', label: 'Settings' },
+const mainTabs = [
+  { id: 'today', label: 'Today', mobileLabel: 'Today' },
+  { id: 'work', label: 'Work', mobileLabel: 'Work' },
+  { id: 'alex', label: 'Alex Chat', mobileLabel: 'Alex' },
+  { id: 'settings', label: 'Settings', mobileLabel: 'Settings' },
 ]
+
+const todaySubTabs = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'tasks', label: 'Tasks' },
+  { id: 'notes', label: 'Notes' },
+  { id: 'trackers', label: 'Trackers' },
+]
+
+const workSubTabs = [
+  { id: 'invoices', label: 'Invoices' },
+]
+
+function SubHubBar({ items, active, onSelect }) {
+  return (
+    <div
+      role="tablist"
+      style={{
+        display: 'flex',
+        gap: '8px',
+        padding: '12px 16px 4px',
+        overflowX: 'auto',
+        WebkitOverflowScrolling: 'touch',
+        flexShrink: 0,
+      }}
+    >
+      {items.map((item) => {
+        const isActive = active === item.id
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            onClick={() => onSelect(item.id)}
+            style={{
+              padding: '7px 14px',
+              borderRadius: '999px',
+              border: `1px solid ${isActive ? 'rgba(201, 122, 64, 0.5)' : 'var(--line, rgba(232, 224, 210, 0.14))'}`,
+              background: isActive ? 'rgba(201, 122, 64, 0.16)' : 'var(--panel, #1e1915)',
+              color: isActive ? 'var(--accent-warm, #c97a40)' : 'var(--text, #ede6d8)',
+              fontSize: '12px',
+              fontWeight: isActive ? 700 : 500,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+              transition: 'background 0.15s ease, border-color 0.15s ease',
+            }}
+          >
+            {item.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
 
 function Invoices() {
   const invoiceUrl = `${import.meta.env.BASE_URL}invoice.html`
@@ -68,7 +116,7 @@ function Invoices() {
     <section className="invoice-view">
       <header className="invoice-header">
         <div>
-          <p className="eyebrow">Business</p>
+          <p className="eyebrow">Work</p>
           <h1>Invoices</h1>
         </div>
         <a href={invoiceUrl} target="_blank" rel="noopener noreferrer">Open full page</a>
@@ -76,7 +124,7 @@ function Invoices() {
       <iframe
         src={invoiceUrl}
         title="Invoice generator"
-        style={{ width: '100%', height: 'calc(100vh - 140px)', minHeight: '720px', border: 0, display: 'block' }}
+        style={{ width: '100%', height: 'calc(100vh - 190px)', minHeight: '680px', border: 0, display: 'block' }}
       />
     </section>
   )
@@ -84,6 +132,8 @@ function Invoices() {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('today')
+  const [todaySubTab, setTodaySubTab] = useState('overview')
+  const [workSubTab, setWorkSubTab] = useState('invoices')
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [session, setSession] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
@@ -116,7 +166,6 @@ export default function App() {
       typeof Notification !== 'undefined' &&
       Notification.permission === 'granted'
 
-    // If already permitted, flip UI immediately and let the save happen in the background
     if (permissionGranted) {
       setPushEnabled(true)
       enablePushNotifications()
@@ -132,7 +181,6 @@ export default function App() {
       return
     }
 
-    // First-time permission prompt: keep busy state until user answers the browser popup
     if (isUpdatingPush) return
     setIsUpdatingPush(true)
     showPushToast("Click 'Allow' on the prompt to enable Alex check-ins")
@@ -189,7 +237,7 @@ export default function App() {
     try {
       const registration = await navigator.serviceWorker.ready
       await registration.showNotification('Test Ping', {
-        body: 'Nice, it works! I’ll send a gentle nudge here when it’s time to check in.',
+        body: "Nice, it works! I’ll send a gentle nudge here when it’s time to check in.",
         icon: '/icons.jpg',
         badge: '/icons.jpg',
         data: { url: '/' },
@@ -201,7 +249,6 @@ export default function App() {
   }
 
   const handleMutePush = async () => {
-    // Flip UI instantly—never leave the button locked
     const subToUnsubscribe = pushSubscription
     setPushEnabled(false)
     setPushSubscription(null)
@@ -480,8 +527,12 @@ export default function App() {
           </button>
         </div>
         <nav aria-label="Primary navigation">
-          {tabs.map(tab => (
-            <button key={tab.id} className={activeTab === tab.id ? 'nav-item active' : 'nav-item'} onClick={() => setActiveTab(tab.id)}>
+          {mainTabs.map(tab => (
+            <button
+              key={tab.id}
+              className={activeTab === tab.id ? 'nav-item active' : 'nav-item'}
+              onClick={() => setActiveTab(tab.id)}
+            >
               <Icon name={tab.id} /><span>{tab.label}</span>
             </button>
           ))}
@@ -494,12 +545,30 @@ export default function App() {
 
       <main className="main-content" style={{ position: 'relative' }}>
         {syncError && <div className="sync-error">{syncError}</div>}
-        <ErrorBoundary key={activeTab}>
-          {activeTab === 'today' && <Today tasks={tasks} addTask={addTask} updateTask={updateTask} />}
-          {activeTab === 'tasks' && <Tasks tasks={tasks} addTask={addTask} updateTask={updateTask} deleteTask={deleteTask} />}
-          {activeTab === 'notes' && <Notes notes={notes} addNote={addNote} deleteNote={deleteNote} />}
-          {activeTab === 'trackers' && <Trackers trackers={trackers} addTracker={addTracker} updateTracker={updateTracker} deleteTracker={deleteTracker} />}
-          {activeTab === 'invoices' && <Invoices />}
+        <ErrorBoundary key={`${activeTab}-${todaySubTab}-${workSubTab}`}>
+          {activeTab === 'today' && (
+            <>
+              <SubHubBar
+                items={todaySubTabs}
+                active={todaySubTab}
+                onSelect={setTodaySubTab}
+              />
+              {todaySubTab === 'overview' && <Today tasks={tasks} addTask={addTask} updateTask={updateTask} />}
+              {todaySubTab === 'tasks' && <Tasks tasks={tasks} addTask={addTask} updateTask={updateTask} deleteTask={deleteTask} />}
+              {todaySubTab === 'notes' && <Notes notes={notes} addNote={addNote} deleteNote={deleteNote} />}
+              {todaySubTab === 'trackers' && <Trackers trackers={trackers} addTracker={addTracker} updateTracker={updateTracker} deleteTracker={deleteTracker} />}
+            </>
+          )}
+          {activeTab === 'work' && (
+            <>
+              <SubHubBar
+                items={workSubTabs}
+                active={workSubTab}
+                onSelect={setWorkSubTab}
+              />
+              {workSubTab === 'invoices' && <Invoices />}
+            </>
+          )}
           {activeTab === 'alex' && (
             <Alex
               sidebarOpen={sidebarOpen}
@@ -521,9 +590,13 @@ export default function App() {
       </main>
 
       <nav className="bottom-nav" aria-label="Mobile navigation">
-        {tabs.map(tab => (
-          <button key={tab.id} className={activeTab === tab.id ? 'active' : ''} onClick={() => setActiveTab(tab.id)}>
-            <Icon name={tab.id} /><span>{tab.id === 'tasks' ? 'Tasks' : tab.id === 'notes' ? 'Notes' : tab.label}</span>
+        {mainTabs.map(tab => (
+          <button
+            key={tab.id}
+            className={activeTab === tab.id ? 'active' : ''}
+            onClick={() => setActiveTab(tab.id)}
+          >
+            <Icon name={tab.id} /><span>{tab.mobileLabel}</span>
           </button>
         ))}
       </nav>
