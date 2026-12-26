@@ -725,79 +725,80 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
       <header style={{ ...styles.header, ...(isMobile ? styles.headerMobile : {}) }}>
         <div style={styles.headerLeft}>
           <div style={styles.eyebrowRow}>
-            {!sidebarOpen && (
-              <button
-                type="button"
-                onClick={onOpenSidebar}
-                style={styles.menuBtn}
-                aria-label="Show AlexLife menu"
-              >
-                ☰
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setActiveDeptId(null);
-                setActiveTeamId(null);
-                setTeamView('members');
-                setChatTarget('team');
-                setPendingHandoff(null);
-              }}
-              style={{
-                ...styles.crumbBtn,
-                color: !activeDept ? 'var(--accent-warm, #c97a40)' : 'var(--muted, #a39787)',
-              }}
-            >
-              Alex Teams
-            </button>
-            {activeDept && (
-              <>
-                <span style={styles.crumbSep}>/</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTeamId(null);
-                    setTeamView('members');
-                    setChatTarget('team');
-                    setPendingHandoff(null);
-                  }}
-                  style={{
-                    ...styles.crumbBtn,
-                    color: !activeTeam ? 'var(--accent-warm, #c97a40)' : 'var(--muted, #a39787)',
-                  }}
-                >
-                  {activeDept.name}
-                </button>
-              </>
-            )}
-            {activeTeam && (
-              <>
-                <span style={styles.crumbSep}>/</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTeamView('members');
-                    setPendingHandoff(null);
-                  }}
-                  style={{
-                    ...styles.crumbBtn,
-                    color: teamView === 'members' ? 'var(--accent-warm, #c97a40)' : 'var(--muted, #a39787)',
-                  }}
-                >
-                  {activeTeam.name}
-                </button>
-              </>
-            )}
-            {isChatView && (
-              <>
-                <span style={styles.crumbSep}>/</span>
-                <span style={{ ...styles.crumbBtn, color: 'var(--accent-warm, #c97a40)' }}>
-                  {isTeamRoom ? activeTeam?.name : activeMember?.name}
-                </span>
-              </>
-            )}
-          </div>
+  {!sidebarOpen && (
+    <button
+      type="button"
+      onClick={onOpenSidebar}
+      style={styles.menuBtn}
+      aria-label="Show AlexLife menu"
+    >
+      ☰
+    </button>
+  )}
+  <button
+    type="button"
+    onClick={() => {
+      setActiveDeptId(null);
+      setActiveTeamId(null);
+      setTeamView('members');
+      setChatTarget('team');
+      setPendingHandoff(null);
+    }}
+    style={{
+      ...styles.crumbBtn,
+      color: !activeDept ? 'var(--accent-warm, #c97a40)' : 'var(--muted, #a39787)',
+    }}
+  >
+    Alex Teams
+  </button>
+  {activeDept && (
+    <>
+      <span style={styles.crumbSep}>/</span>
+      <button
+        type="button"
+        onClick={() => {
+          setActiveTeamId(null);
+          setTeamView('members');
+          setChatTarget('team');
+          setPendingHandoff(null);
+        }}
+        style={{
+          ...styles.crumbBtn,
+          color: !activeTeam ? 'var(--accent-warm, #c97a40)' : 'var(--muted, #a39787)',
+        }}
+      >
+        {activeDept.name}
+      </button>
+    </>
+  )}
+  {activeTeam && (
+    <>
+      <span style={styles.crumbSep}>/</span>
+      <button
+        type="button"
+        onClick={() => {
+          setTeamView('members');
+          setPendingHandoff(null);
+        }}
+        style={{
+          ...styles.crumbBtn,
+          color: teamView === 'members' ? 'var(--accent-warm, #c97a40)' : 'var(--muted, #a39787)',
+        }}
+      >
+        {activeTeam.name}
+      </button>
+    </>
+  )}
+  {isChatView && (
+    <>
+      <span style={styles.crumbSep}>/</span>
+      <span style={{ ...styles.crumbBtn, color: 'var(--accent-warm, #c97a40)' }}>
+        {isTeamRoom ? 'Team Chat' : activeMember?.name}
+      </span>
+    </>
+  )}
+</div>
+
 
           <h1 style={{ ...styles.title, ...(isMobile ? styles.titleMobile : {}) }}>
             {activeTeam ? activeTeam.name : activeDept ? activeDept.name : 'Departments'}
