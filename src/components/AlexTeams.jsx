@@ -199,6 +199,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     const [chatInput, setChatInput] = useState('');
     const [selectedStartMemberId, setSelectedStartMemberId] = useState('');
     const [autoRelay, setAutoRelay] = useState(false);
+    const [maxRelayHops, setMaxRelayHops] = useState(3);
     const [loading, setLoading] = useState(false);
     const [pendingHandoff, setPendingHandoff] = useState(null);
     const bottomRef = useRef(null);
@@ -1172,6 +1173,28 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                                 </option>
                                             ))}
                                         </select>
+                                        <select
+                                            value={maxRelayHops}
+                                            onChange={(e) => setMaxRelayHops(Number(e.target.value))}
+                                            style={styles.controlSelect}
+                                            aria-label="Max relay hops"
+                                        >
+                                            {[3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+                                                <option key={n} value={n}>
+                                                    {n} hops
+                                                </option>
+                                            ))}
+                                        </select>
+                                        <label style={styles.toggleLabel}>
+                                            <input
+                                                type="checkbox"
+                                                checked={autoRelay}
+                                                onChange={(e) => setAutoRelay(e.target.checked)}
+                                                style={{ accentColor: '#c97a40', cursor: 'pointer' }}
+                                            />
+                                            <span>Auto-Relay: <strong>{autoRelay ? `ON (${maxRelayHops})` : 'OFF'}</strong></span>
+                                        </label>
+
                                         <label style={styles.toggleLabel}>
                                             <input
                                                 type="checkbox"
