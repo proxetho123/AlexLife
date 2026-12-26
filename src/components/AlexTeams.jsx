@@ -509,6 +509,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
       role: m.role === 'user' ? 'user' : 'assistant',
       content: m.content,
     }));
+    
 
     const speakerGuard = `You are ${member.name} (${member.role}). Reply strictly in your own voice as a single speaker. Never write [Name]: prefixes, dialogue tags, or responses on behalf of other team members.`;
     const combinedSystemPrompt = member.systemPrompt
@@ -524,6 +525,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
       body: JSON.stringify({
         systemPrompt: combinedSystemPrompt,
         preferredModel: member.model || undefined,
+        webSearch: true,
         messages: [...recentMessages, { role: 'user', content: promptText }],
       }),
     });

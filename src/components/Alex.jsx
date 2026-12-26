@@ -366,7 +366,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${accessToken}`,
         },
-        body: JSON.stringify({ messages: payload }),
+        body: JSON.stringify({ messages: payload, webSearch: true }),
       });
 
       const data = await res.json().catch(() => ({}));
