@@ -1,6 +1,7 @@
 export default function Settings({
   pushEnabled,
   pushPermission,
+  isUpdatingPush,
   onEnablePush,
   onSendTestPing,
   onMutePush,
@@ -62,9 +63,9 @@ export default function Settings({
                 type="button"
                 style={{ ...buttonStyle, borderColor: 'rgba(201, 122, 64, 0.38)', color: 'var(--accent-warm, #c97a40)' }}
                 onClick={onEnablePush}
-                disabled={pushPermission === 'denied'}
+                disabled={pushPermission === 'denied' || isUpdatingPush}
               >
-                Enable Check-ins
+                {isUpdatingPush ? 'Enabling...' : 'Enable Check-ins'}
               </button>
               <p style={{ margin: '10px 0 0', color: 'var(--muted)', fontSize: '12px', lineHeight: 1.5 }}>
                 {pushPermission === 'denied'

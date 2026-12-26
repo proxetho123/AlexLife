@@ -93,6 +93,7 @@ export default function App() {
   const [syncError, setSyncError] = useState('')
   const [pushEnabled, setPushEnabled] = useState(false)
   const [pushSubscription, setPushSubscription] = useState(null)
+  const [isUpdatingPush, setIsUpdatingPush] = useState(false)
   const [pushToast, setPushToast] = useState('')
   const pushToastTimer = useRef(null)
   const [pushPermission, setPushPermission] = useState(() =>
@@ -106,12 +107,19 @@ export default function App() {
   }
 
   const handleEnablePush = async () => {
+    if (isUpdatingPush) return
     if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
       showPushToast('Allow notifications in browser/iPhone Settings.')
       return
     }
 
-    showPushToast("Click 'Allow' on the prompt to enable Alex check-ins")
+    const permissionGranted =
+      typeof Notification !== 'undefined' &&
+      Notification.permission === 'granted'
+
+    setIsUpdatingPush(true)
+    if (permissionGranted) setPushEnabled(true)
+    else showPushToast("Click 'Allow' on the prompt to enable Alex check-ins")
     try {
       const subscription = await enablePushNotifications()
       setPushSubscription(subscription)
@@ -120,7 +128,10 @@ export default function App() {
       showPushToast('Check-ins enabled!')
     } catch (err) {
       if (typeof Notification !== 'undefined') setPushPermission(Notification.permission)
+      setPushEnabled(false)
       showPushToast(err.message)
+    } finally {
+      setIsUpdatingPush(false)
     }
   }
 
@@ -495,6 +506,7 @@ export default function App() {
             <Settings
               pushEnabled={pushEnabled}
               pushPermission={pushPermission}
+              isUpdatingPush={isUpdatingPush}
               onEnablePush={handleEnablePush}
               onSendTestPing={handleTestPing}
               onMutePush={handleMutePush}
