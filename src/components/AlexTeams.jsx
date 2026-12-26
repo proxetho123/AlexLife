@@ -1105,9 +1105,11 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                 ...(isTeamRoom ? styles.rosterItemActive : {}),
                             }}
                         >
-                            <div style={styles.rosterName}>{activeTeam?.name || 'Room'}</div>
+                            <div style={styles.rosterName}>Team Chat</div>
                             <div style={styles.rosterSub}>
-                                {isMobile ? `${activeMembers.length} members` : `${activeTeam.name} · ${activeMembers.length} members`}
+                                {isMobile
+                                    ? `${activeMembers.length} members`
+                                    : `${activeDept?.name || 'Department'} · ${activeMembers.length} members`}
                             </div>
                         </button>
 
@@ -1144,11 +1146,12 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                     <div style={styles.chatMain}>
                         <div style={styles.chatControlBar}>
                             <div style={styles.controlGroup}>
-                                <span style={styles.modelBadge}>
-                                    {isTeamRoom
-                                        ? activeTeam?.name || 'Room'
-                                        : MODEL_OPTIONS.find((m) => m.id === activeMember?.model)?.label || activeMember?.model}
-                                </span>
+                                {!isTeamRoom && (
+                                    <span style={styles.modelBadge}>
+                                        {MODEL_OPTIONS.find((m) => m.id === activeMember?.model)?.label || activeMember?.model}
+                                    </span>
+                                )}
+
 
                                 <span style={styles.controlLabel}>
                                     {isTeamRoom
