@@ -157,34 +157,11 @@ async function searchFirecrawl(query) {
     }));
 }
 
-async function searchBrave(query) {
-  const apiKey = process.env.BRAVE_SEARCH_API_KEY;
-  if (!apiKey) return [];
-
-  const url = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=5`;
-  const res = await fetch(url, {
-    method: 'GET',
-    headers: {
-      Accept: 'application/json',
-      'X-Subscription-Token': apiKey,
-    },
-  });
-  if (!res.ok) return [];
-  const data = await res.json();
-  return (data.web?.results || [])
-    .filter((r) => r?.url)
-    .map((r) => ({
-      title: r.title || r.url,
-      url: r.url,
-      snippet: (r.description || '').slice(0, 500),
-    }));
-}
 
 const SEARCH_CHAIN = [
   { name: 'tavily', fn: searchTavily },
   { name: 'exa', fn: searchExa },
   { name: 'firecrawl', fn: searchFirecrawl },
-  { name: 'brave', fn: searchBrave },
 ];
 
 async function searchWeb(query) {
@@ -270,7 +247,7 @@ export default async function handler(req, res) {
     day: 'numeric',
   });
 
-  // Conditional live web search with Tavily -> Exa -> Firecrawl -> Brave fallback
+  // Conditional live web search with Tavily -> Exa -> Firecrawl   fallback
   const lastUserMsg =
     [...chatMessages].reverse().find((m) => m.role === 'user')?.content || '';
   let sources = [];
