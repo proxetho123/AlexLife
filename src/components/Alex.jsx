@@ -32,6 +32,102 @@ function loadLocalChats() {
   return [createNewChat()];
 }
 
+function renderInline(text) {
+  // Splits out **bold**, __underline__, *italic*, and `code`
+  const tokens = text.split(/(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*\n]+\*)/g);
+  return tokens.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return <strong key={i} style={{ fontWeight: 700, color: '#f4efe6' }}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('__') && part.endsWith('__')) {
+      return <u key={i}>{part.slice(2, -2)}</u>;
+    }
+    if (part.startsWith('`') && part.endsWith('`')) {
+      return (
+        <code
+          key={i}
+          style={{
+            background: 'rgba(232, 224, 210, 0.08)',
+            padding: '1px 5px',
+            borderRadius: '4px',
+            fontSize: '0.92em',
+          }}
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith('*') && part.endsWith('*')) {
+      return <em key={i}>{part.slice(1, -1)}</em>;
+    }
+    return part;
+  });
+}
+
+function FormattedMessage({ content }) {
+  if (!content) return null;
+  const lines = content.split('\n');
+
+  return (
+    <div style={{ margin: 0 }}>
+      {lines.map((line, i) => {
+        const trimmed = line.trim();
+
+        // Horizontal rule (*** or ---)
+        if (/^(\*{3,}|-{3,})$/.test(trimmed)) {
+          return (
+            <hr
+              key={i}
+              style={{
+                border: 'none',
+                borderTop: '1px solid rgba(232, 224, 210, 0.14)',
+                margin: '10px 0',
+              }}
+            />
+          );
+        }
+
+        // Heading (#, ##, ###, ####)
+        const headingMatch = trimmed.match(/^#{1,6}\s+(.*)$/);
+        if (headingMatch) {
+          return (
+            <div
+              key={i}
+              style={{
+                fontWeight: 700,
+                fontSize: '15px',
+                color: '#f4efe6',
+                marginTop: i === 0 ? 0 : '10px',
+                marginBottom: '4px',
+              }}
+            >
+              {renderInline(headingMatch[1])}
+            </div>
+          );
+        }
+
+        // Bullet list (* or -)
+        const bulletMatch = line.match(/^\s*[*-]\s+(.*)$/);
+        if (bulletMatch) {
+          return (
+            <div key={i} style={{ display: 'flex', gap: '8px', paddingLeft: '4px' }}>
+              <span style={{ color: '#c97a40' }}>•</span>
+              <span>{renderInline(bulletMatch[1])}</span>
+            </div>
+          );
+        }
+
+        // Empty line
+        if (!trimmed) {
+          return <div key={i} style={{ height: '8px' }} />;
+        }
+
+        return <div key={i}>{renderInline(line)}</div>;
+      })}
+    </div>
+  );
+}
+
 export default function Alex() {
   const [chats, setChats] = useState(loadLocalChats);
   const [activeChatId, setActiveChatId] = useState(() => loadLocalChats()[0].id);
@@ -322,7 +418,7 @@ export default function Alex() {
                 ...(msg.role === 'user' ? styles.userBubble : styles.aiBubble),
               }}
             >
-              <div style={styles.bubbleText}>{msg.content}</div>
+              <FormattedMessage content={msg.content} />
               {msg.model && msg.role === 'assistant' && (
                 <div style={styles.modelTag}>{msg.model}</div>
               )}
