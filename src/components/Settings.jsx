@@ -54,8 +54,10 @@ export default function Settings({
 
           {pushEnabled ? (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '16px' }}>
-              <button type="button" style={buttonStyle} onClick={onSendTestPing}>Send Test Ping</button>
-              <button type="button" style={{ ...buttonStyle, color: 'var(--muted)' }} onClick={onMutePush}>Mute Check-ins</button>
+              <button type="button" style={buttonStyle} onClick={onSendTestPing} disabled={isUpdatingPush}>Send Test Ping</button>
+              <button type="button" style={{ ...buttonStyle, color: 'var(--muted)' }} onClick={onMutePush} disabled={isUpdatingPush}>
+                {isUpdatingPush ? 'Muting...' : 'Mute Check-ins'}
+              </button>
             </div>
           ) : (
             <div style={{ marginTop: '16px' }}>

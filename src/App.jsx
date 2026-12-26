@@ -200,19 +200,30 @@ export default function App() {
   }
 
   const handleMutePush = async () => {
+    if (isUpdatingPush) return
+    setIsUpdatingPush(true)
+    setPushEnabled(false)
+    setPushSubscription(null)
+
     try {
       let subscription = pushSubscription
       if (!subscription && 'serviceWorker' in navigator) {
         const registration = await navigator.serviceWorker.ready
         subscription = await registration.pushManager.getSubscription()
       }
-      const unsubscribed = subscription ? await subscription.unsubscribe() : false
-      if (!unsubscribed) throw new Error('Could not mute check-ins.')
-      setPushSubscription(null)
+      if (subscription) {
+        const unsubscribed = await subscription.unsubscribe()
+        if (!unsubscribed) throw new Error('Could not mute check-ins.')
+      }
       setPushEnabled(false)
+      setPushSubscription(null)
       showPushToast('Check-ins muted')
     } catch (err) {
+      setPushEnabled(false)
+      setPushSubscription(null)
       showPushToast(err.message || 'Could not mute check-ins.')
+    } finally {
+      setIsUpdatingPush(false)
     }
   }
 
