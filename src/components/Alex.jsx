@@ -127,15 +127,16 @@ function FormattedMessage({ content }) {
     </div>
   );
 }
+
 function formatTime(isoOrDate) {
-  if (!isoOrDate) return ''
-  const d = new Date(isoOrDate)
-  if (Number.isNaN(d.getTime())) return ''
+  if (!isoOrDate) return '';
+  const d = new Date(isoOrDate);
+  if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleTimeString('en-SG', {
     hour: 'numeric',
     minute: '2-digit',
     hour12: true,
-  })
+  });
 }
 
 export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
@@ -151,6 +152,14 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
   const bottomRef = useRef(null);
 
   const activeChat = chats.find((c) => c.id === activeChatId) ?? chats[0];
+
+  const lastUsedModel =
+    activeModel && activeModel !== 'Auto Fallback'
+      ? activeModel
+      : [...(activeChat?.messages || [])]
+          .reverse()
+          .find((msg) => msg.role === 'assistant' && msg.model && msg.model !== 'Auto Fallback')
+          ?.model || null;
 
   useEffect(() => {
     const onResize = () => setIsMobile(window.innerWidth <= 760);
@@ -315,7 +324,11 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
     const text = input.trim();
     if (!text || loading || !activeChat) return;
 
-    const userMsg = { role: 'user', content: text };
+    const userMsg = {
+      role: 'user',
+      content: text,
+      createdAt: new Date().toISOString(),
+    };
     const updatedMessages = [...activeChat.messages, userMsg];
     const isFirstUserMsg = activeChat.title === 'New chat';
     const nextTitle = isFirstUserMsg
@@ -368,6 +381,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
               role: 'assistant',
               content: `Error: ${data.error || 'Request failed.'}`,
               model: 'Unavailable',
+              createdAt: new Date().toISOString(),
             },
           ],
         };
@@ -388,6 +402,8 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
             role: 'assistant',
             content: data.reply,
             model: usedModel,
+            label: data.label,
+            createdAt: new Date().toISOString(),
           },
         ],
       };
@@ -403,6 +419,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
             role: 'assistant',
             content: `Network error: ${err.message}`,
             model: 'Offline',
+            createdAt: new Date().toISOString(),
           },
         ],
       };
@@ -451,39 +468,43 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
                 </button>
               )}
               <h2 style={styles.title}>Alex</h2>
-              <span style={styles.activeBadge}>{activeModel}</span>
+              <span style={styles.activeBadge}>{lastUsedModel || activeModel}</span>
             </div>
-            
-            <button
-            type="button"
-            onClick={() => setShowHistory((s) => !s)}
-            style={styles.historyToggleBtn}
-          >
-            {showHistory ? 'Hide History' : 'History'}
-          </button>
 
+            <button
+              type="button"
+              onClick={() => setShowHistory((s) => !s)}
+              style={styles.historyToggleBtn}
+            >
+              {showHistory ? 'Hide History' : 'History'}
+            </button>
           </div>
           <div style={styles.pillsRow}>
-            {models.map((m) => (
-              <span
-                key={m.id}
-                style={{
-                  ...styles.pill,
-                  opacity: m.available ? 1 : 0.4,
-                  borderColor:
-                    activeModel === m.label
-                      ? 'var(--accent, #6b8e67)'
+            {models.map((m) => {
+              const isActive =
+                lastUsedModel === m.id || lastUsedModel === m.label;
+              return (
+                <span
+                  key={m.id}
+                  style={{
+                    ...styles.pill,
+                    opacity: m.available ? 1 : 0.4,
+                    borderColor: isActive
+                      ? 'var(--accent-warm, #c97a40)'
                       : 'var(--line, rgba(232, 224, 210, 0.14))',
-                  background:
-                    activeModel === m.label
-                      ? 'rgba(58, 77, 57, 0.35)'
+                    background: isActive
+                      ? 'rgba(201, 122, 64, 0.18)'
                       : 'rgba(232, 224, 210, 0.04)',
-                  color: activeModel === m.label ? '#dce7d9' : '#c7bcab',
-                }}
-              >
-                {m.label}
-              </span>
-            ))}
+                    color: isActive ? '#f4efe6' : '#c7bcab',
+                    boxShadow: isActive
+                      ? '0 0 0 1px rgba(201, 122, 64, 0.28)'
+                      : 'none',
+                  }}
+                >
+                  {m.label}
+                </span>
+              );
+            })}
           </div>
         </header>
 
@@ -498,9 +519,19 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
               }}
             >
               <FormattedMessage content={msg.content} />
-              {msg.model && msg.role === 'assistant' && (
-                <div style={styles.modelTag}>{msg.model}</div>
-              )}
+              {(msg.role === 'assistant' && msg.model) || msg.createdAt ? (
+                <div style={styles.modelTag}>
+                  {msg.role === 'assistant' && msg.model && (
+                    <span>{msg.model}</span>
+                  )}
+                  {msg.createdAt && (
+                    <span>
+                      {msg.role === 'assistant' && msg.model ? ' · ' : ''}
+                      {formatTime(msg.createdAt)}
+                    </span>
+                  )}
+                </div>
+              ) : null}
             </div>
           ))}
           {loading && (
@@ -653,6 +684,7 @@ const styles = {
     background: 'rgba(232, 224, 210, 0.04)',
     color: '#c7bcab',
     whiteSpace: 'nowrap',
+    transition: 'all 0.2s ease',
   },
   messages: {
     flex: 1,

@@ -965,3 +965,25 @@ select {
     transition: none;
   }
 }
+.model-pill {
+  border: 1px solid var(--line, rgba(232, 224, 210, 0.14));
+  color: var(--muted, #8c8070);
+  background: transparent;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.model-pill.is-active {
+  color: var(--accent-warm, #c97a40);
+  border-color: rgba(201, 122, 64, 0.6);
+  background: rgba(201, 122, 64, 0.16);
+  box-shadow: 0 0 0 1px rgba(201, 122, 64, 0.25);
+}
+
+.msg-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted, #8c8070);
+}
