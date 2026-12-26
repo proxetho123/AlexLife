@@ -14,10 +14,10 @@ function getBearerToken(req) {
 
 const MODEL_CHAIN = [
   {
-    id: 'gemini-helium',
-    label: 'Gemini Helium',
+    id: 'gemini-3.8-flash',
+    label: 'Gemini 3.8 Flash',
     provider: 'gemini',
-    model: 'gemini-helium',
+    model: 'gemini-3.8-flash',
     envKey: 'GEMINI_API_KEY',
   },
   {
@@ -125,11 +125,6 @@ You are currently powered by ${m.label} (${m.model}). If asked what model you ar
                 parts: [{ text: systemPrompt }],
               },
               contents,
-              generationConfig: {
-                thinkingConfig: {
-                  thinkingBudget: 0,
-                },
-              },
             }),
           }
         );
