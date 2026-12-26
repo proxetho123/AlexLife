@@ -21,6 +21,13 @@ const MODEL_CHAIN = [
     envKey: 'GEMINI_API_KEY',
   },
   {
+    id: 'gemini-3.5-flash-lite',
+    label: 'Gemini 3.5 Flash-Lite',
+    provider: 'gemini',
+    model: 'gemini-3.5-flash-lite',
+    envKey: 'GEMINI_API_KEY',
+  },
+  {
     id: 'openrouter-free',
     label: 'OpenRouter Free',
     provider: 'openai',
