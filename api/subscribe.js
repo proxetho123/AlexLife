@@ -67,6 +67,7 @@ export default async function handler(req, res) {
       .from('push_subscriptions')
       .upsert(
         {
+          user_id: user.id,
           endpoint: subscription.endpoint,
           subscription,
         },
