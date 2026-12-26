@@ -35,8 +35,15 @@ export async function enablePushNotifications() {
   });
 
   // Auto-save this device's subscription to Supabase
-  const { data: { session }, error: sessionError } =
+  let { data: { session }, error: sessionError } =
     await supabase.auth.getSession();
+
+  if (sessionError || !session?.access_token) {
+    const refreshed = await supabase.auth.refreshSession();
+    session = refreshed.data?.session ?? null;
+    sessionError = refreshed.error ?? sessionError;
+  }
+
   if (sessionError) {
     throw new Error(`Could not read Supabase session: ${sessionError.message}`);
   }

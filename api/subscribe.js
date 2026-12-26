@@ -34,12 +34,22 @@ export default async function handler(req, res) {
       });
     }
 
+    let supabaseHost = '';
+    try {
+      supabaseHost = new URL(supabaseUrl).host;
+    } catch {
+      return res.status(500).json({
+        error: 'Invalid Supabase URL',
+      });
+    }
+
     const supabaseAuth = createClient(supabaseUrl, supabaseAuthKey);
     const { data: { user }, error: authError } =
       await supabaseAuth.auth.getUser(token);
     if (authError || !user) {
       return res.status(401).json({
-        error: authError?.message || 'Invalid or expired Supabase access token',
+        error: `${authError?.message || 'Invalid or expired Supabase access token'} (Supabase host: ${supabaseHost})`,
+        supabaseHost,
       });
     }
 
