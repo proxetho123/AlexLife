@@ -101,6 +101,18 @@ function formatTime(iso) {
   });
 }
 
+function stripSpeakerPrefix(text, memberName) {
+  if (!text) return '';
+  let cleaned = text.trim();
+  const escapedName = memberName ? memberName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
+  if (escapedName) {
+    cleaned = cleaned.replace(new RegExp(`^\\[${escapedName}\\]\\s*:\\s*`, 'i'), '');
+  }
+  // Also trim leading screenplay-style turns if a model tries to speak for another member
+  cleaned = cleaned.replace(/\n{1,2}\[[^\]]+\]\s*:\s*[\s\S]*$/, '').trim();
+  return cleaned || text.trim();
+}
+
 export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
   const [departments, setDepartments] = useState(loadDepartments);
   const [chats, setChats] = useState(loadChats);
@@ -351,7 +363,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     return activeMembers[(idx + 1) % activeMembers.length];
   }
 
-  async function callMemberApi(member, promptText, history) {
+    async function callMemberApi(member, promptText, history) {
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData?.session?.access_token;
     if (!accessToken) {
@@ -360,8 +372,13 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
 
     const recentMessages = history.slice(-6).map((m) => ({
       role: m.role === 'user' ? 'user' : 'assistant',
-      content: m.senderName && m.role !== 'user' ? `[${m.senderName}]: ${m.content}` : m.content,
+      content: m.content,
     }));
+
+    const speakerGuard = `You are ${member.name} (${member.role}). Reply strictly in your own voice as a single speaker. Never write [Name]: prefixes, dialogue tags, or responses on behalf of other team members.`;
+    const combinedSystemPrompt = member.systemPrompt
+      ? `${member.systemPrompt}\n\n${speakerGuard}`
+      : speakerGuard;
 
     const res = await fetch('/api/chat', {
       method: 'POST',
@@ -370,7 +387,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         Authorization: `Bearer ${accessToken}`,
       },
       body: JSON.stringify({
-        systemPrompt: member.systemPrompt || undefined,
+        systemPrompt: combinedSystemPrompt,
         preferredModel: member.model || undefined,
         messages: [...recentMessages, { role: 'user', content: promptText }],
       }),
@@ -380,8 +397,9 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     if (!res.ok) {
       throw new Error(data.error || 'Request failed.');
     }
+    const rawReply = data.reply || 'No reply returned.';
     return {
-      reply: data.reply || 'No reply returned.',
+      reply: stripSpeakerPrefix(rawReply, member.name),
       model: data.model || member.model || 'Auto Fallback',
     };
   }
@@ -458,7 +476,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
 
       if (!nextMember) return;
 
-      const handoffPrompt = `${targetMember.name} (${targetMember.role}) just said:\n\n${reply}\n\nRespond from your role as ${nextMember.name} (${nextMember.role}).`;
+      const handoffPrompt = `Context from the previous team note:\n${reply}\n\nGive your perspective as ${nextMember.name} (${nextMember.role}) in one speaker voice.`;
 
       if (autoRelay && hopsDone < maxAllowedHops) {
         await runTeamMemberTurn(nextMember, handoffPrompt, hopsDone + 1, updatedHistory);
