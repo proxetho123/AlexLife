@@ -151,7 +151,7 @@ function formatThreadDate(iso) {
   return d.toLocaleDateString('en-SG', { month: 'short', day: 'numeric' });
 }
 
-function useIsMobile(breakpoint = 768) {
+function useIsMobile(breakpoint = 760) {
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth <= breakpoint : false
   );
@@ -168,7 +168,7 @@ function useIsMobile(breakpoint = 768) {
 }
 
 export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
-  const isMobile = useIsMobile(768);
+  const isMobile = useIsMobile(760);
   const [departments, setDepartments] = useState(loadDepartments);
   const [threadsStore, setThreadsStore] = useState(loadThreadsStore);
   const [activeDeptId, setActiveDeptId] = useState(null);
@@ -1254,7 +1254,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                         </div>
                       )}
                       <div style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>
-                      <div style={styles.msgMeta}>
+                      <div className="msg-meta">
                         {msg.model && <span>{msg.model} · </span>}
                         <span>{formatTime(msg.createdAt)}</span>
                       </div>
@@ -1392,12 +1392,12 @@ const styles = {
     flex: 1,
   },
   pageChatDesktop: {
-    height: '100dvh',
+    height: '100%',
     paddingBottom: '28px',
     overflow: 'hidden',
   },
   pageChatMobile: {
-    height: 'calc(100dvh - 68px)',
+    height: '100%',
     paddingBottom: '12px',
     overflow: 'hidden',
   },
@@ -1407,12 +1407,12 @@ const styles = {
     justifyContent: 'space-between',
     alignItems: 'flex-start',
     gap: '12px 16px',
-    marginBottom: '24px',
+    marginBottom: '20px',
     maxWidth: '100%',
     minWidth: 0,
     flexShrink: 0,
   },
-  headerMobile: { gap: '10px', marginBottom: '14px' },
+  headerMobile: { gap: '10px', marginBottom: '12px' },
   headerLeft: { flex: '1 1 240px', minWidth: 0, maxWidth: '100%' },
   eyebrowRow: {
     display: 'flex',
@@ -1733,7 +1733,7 @@ const styles = {
     position: 'fixed',
     left: '12px',
     right: '12px',
-    bottom: '80px',
+    bottom: 'calc(76px + env(safe-area-inset-bottom))',
     maxHeight: '42dvh',
     zIndex: 60,
     display: 'flex',
@@ -1790,7 +1790,6 @@ const styles = {
   aiBubble: { alignSelf: 'flex-start', background: '#26201b', color: 'var(--text, #ede6d8)', border: '1px solid rgba(232, 224, 210, 0.08)' },
   senderHeader: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px', fontSize: '12px', marginBottom: '5px' },
   senderRole: { color: 'var(--accent-warm, #c97a40)', fontSize: '11px' },
-  msgMeta: { marginTop: '6px', fontSize: '11px', color: 'var(--muted, #8c8070)' },
   approvalBar: {
     display: 'flex',
     flexWrap: 'wrap',
