@@ -766,7 +766,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
               <>
                 <span style={styles.crumbSep}>/</span>
                 <span style={{ ...styles.crumbBtn, color: 'var(--accent-warm, #c97a40)' }}>
-                  {isTeamRoom ? 'Team Chat' : activeMember?.name}
+                  {isTeamRoom ? activeTeam?.name : activeMember?.name}
                 </span>
               </>
             )}
@@ -1078,7 +1078,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                 ...(isTeamRoom ? styles.rosterItemActive : {}),
               }}
             >
-              <div style={styles.rosterName}>Team Chat</div>
+              <div style={styles.rosterName}>{activeTeam?.name || 'Room'}</div>
               <div style={styles.rosterSub}>
                 {isMobile ? `${activeMembers.length} members` : `${activeTeam.name} · ${activeMembers.length} members`}
               </div>
@@ -1118,10 +1118,11 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             <div style={styles.chatControlBar}>
               <div style={styles.controlGroup}>
                 <span style={styles.modelBadge}>
-                  {isTeamRoom
-                    ? 'Team Chat'
-                    : MODEL_OPTIONS.find((m) => m.id === activeMember?.model)?.label || activeMember?.model}
+                   {isTeamRoom
+                      ? activeTeam?.name || 'Room'
+                     : MODEL_OPTIONS.find((m) => m.id === activeMember?.model)?.label || activeMember?.model}
                 </span>
+
                 <span style={styles.controlLabel}>
                   {isTeamRoom
                     ? `${activeMembers.length} in room`

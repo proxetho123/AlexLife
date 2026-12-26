@@ -126,12 +126,11 @@
 .main-content {
   grid-column: 2;
   min-width: 0;
-  height: 100dvh;
+  min-height: 100svh;
   display: flex;
   flex-direction: column;
   overflow-x: clip;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  box-sizing: border-box;
 }
 
 .page {
@@ -733,19 +732,19 @@ select {
 @media (max-width: 760px) {
   .app-shell {
     display: block;
+    min-height: 100dvh;
   }
   .sidebar {
     display: none;
   }
   .main-content {
     grid-column: auto;
-    height: calc(100dvh - 68px);
-    padding-bottom: 10px;
+    min-height: 100dvh;
+    padding-bottom: calc(68px + env(safe-area-inset-bottom));
     overflow-x: clip;
-    overflow-y: auto;
   }
   .page {
-    padding: 18px 16px 24px;
+    padding: 18px 16px 16px;
   }
   .page-header {
     min-height: 68px;
@@ -802,7 +801,7 @@ select {
     left: 0;
     right: 0;
     bottom: 0;
-    height: 68px;
+    height: calc(68px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--line);
     background: rgba(26, 21, 18, 0.96);
     backdrop-filter: blur(14px);
