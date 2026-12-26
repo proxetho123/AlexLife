@@ -188,8 +188,8 @@ export default function App() {
   const handleTestPing = async () => {
     try {
       const registration = await navigator.serviceWorker.ready
-      await registration.showNotification('AlexLife Test Ping', {
-        body: 'This is a test check-in from AlexLife.',
+      await registration.showNotification('Test Ping', {
+        body: 'Nice, it works! I’ll send a gentle nudge here when it’s time to check in.',
         icon: '/icons.jpg',
         badge: '/icons.jpg',
         data: { url: '/' },
