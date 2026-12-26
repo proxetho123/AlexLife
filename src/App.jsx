@@ -9,6 +9,7 @@ import { Notes } from './components/Notes'
 import { Trackers } from './components/Trackers'
 import { useLocalStorage } from './hooks/useLocalStorage'
 import Alex from './components/Alex'
+import Settings from './components/Settings'
 
 function createTemporaryId(type) {
   return `temp-${type}-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`}`
@@ -21,6 +22,7 @@ const icons = {
   trackers: <><path d="M4 20V10M10 20V4M16 20v-7M22 20V7"/></>,
   invoices: <><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 7h10M7 11h10M7 15h6M7 18h4"/></>,
   alex: <><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></>,
+  settings: <><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.82 1.82-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.04 1.56V20h-2.58v-.08a1.7 1.7 0 0 0-1.04-1.56 1.7 1.7 0 0 0-1.88.34l-.06.06-1.82-1.82.06-.06A1.7 1.7 0 0 0 7.98 15a1.7 1.7 0 0 0-1.56-1.04H6v-2.58h.42A1.7 1.7 0 0 0 7.98 10a1.7 1.7 0 0 0-.34-1.88l-.06-.06 1.82-1.82.06.06A1.7 1.7 0 0 0 11.34 6a1.7 1.7 0 0 0 1.04-1.56V4h2.58v.44A1.7 1.7 0 0 0 16 6a1.7 1.7 0 0 0 1.88-.34l.06-.06 1.82 1.82-.06.06A1.7 1.7 0 0 0 19.34 10a1.7 1.7 0 0 0 1.56 1.04H21v2.58h-.1A1.7 1.7 0 0 0 19.4 15Z"/></>,
 }
 
 function Icon({ name }) {
@@ -56,6 +58,7 @@ const tabs = [
   { id: 'trackers', label: 'Trackers' },
   { id: 'invoices', label: 'Invoices' },
   { id: 'alex', label: 'Alex' },
+  { id: 'settings', label: 'Settings' },
 ]
 
 function Invoices() {
@@ -90,11 +93,11 @@ export default function App() {
   const [syncError, setSyncError] = useState('')
   const [pushEnabled, setPushEnabled] = useState(false)
   const [pushSubscription, setPushSubscription] = useState(null)
-  const [pushMenuOpen, setPushMenuOpen] = useState(false)
   const [pushToast, setPushToast] = useState('')
   const pushToastTimer = useRef(null)
-  const pushMenuRef = useRef(null)
-  const mobilePushMenuRef = useRef(null)
+  const [pushPermission, setPushPermission] = useState(() =>
+    typeof Notification !== 'undefined' ? Notification.permission : 'default'
+  )
 
   const showPushToast = (message) => {
     setPushToast(message)
@@ -113,13 +116,16 @@ export default function App() {
       const subscription = await enablePushNotifications()
       setPushSubscription(subscription)
       setPushEnabled(true)
+      setPushPermission('granted')
       showPushToast('Check-ins enabled!')
     } catch (err) {
+      if (typeof Notification !== 'undefined') setPushPermission(Notification.permission)
       showPushToast(err.message)
     }
   }
 
   useEffect(() => {
+    if (typeof Notification !== 'undefined') setPushPermission(Notification.permission)
     if (!('serviceWorker' in navigator) || !('PushManager' in window) || typeof Notification === 'undefined' || Notification.permission !== 'granted') {
       setPushEnabled(false)
       setPushSubscription(null)
@@ -147,35 +153,12 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (!pushMenuOpen) return
-    const handleOutsideClick = (event) => {
-      if (
-        !pushMenuRef.current?.contains(event.target) &&
-        !mobilePushMenuRef.current?.contains(event.target)
-      ) {
-        setPushMenuOpen(false)
-      }
-    }
-    document.addEventListener('pointerdown', handleOutsideClick)
-    return () => document.removeEventListener('pointerdown', handleOutsideClick)
-  }, [pushMenuOpen])
-
-  useEffect(() => {
     return () => {
       if (pushToastTimer.current) window.clearTimeout(pushToastTimer.current)
     }
   }, [])
 
-  const handlePushBellClick = () => {
-    if (pushEnabled) {
-      setPushMenuOpen((open) => !open)
-      return
-    }
-    handleEnablePush()
-  }
-
   const handleTestPing = async () => {
-    setPushMenuOpen(false)
     try {
       const response = await fetch('/api/checkin', {
         method: 'POST',
@@ -206,7 +189,6 @@ export default function App() {
   }
 
   const handleMutePush = async () => {
-    setPushMenuOpen(false)
     try {
       let subscription = pushSubscription
       if (!subscription && 'serviceWorker' in navigator) {
@@ -465,24 +447,6 @@ export default function App() {
   return (
 
        <div className={sidebarOpen ? 'app-shell' : 'app-shell sidebar-hidden'}>
-      <div className="mobile-bell-wrap" ref={mobilePushMenuRef}>
-        <button
-          type="button"
-          className={`mobile-bell-btn${pushEnabled ? ' active' : ''}`}
-          onClick={handlePushBellClick}
-          title={pushEnabled ? 'Check-in options' : 'Enable Check-ins'}
-          aria-label={pushEnabled ? 'Check-in options' : 'Enable Check-ins'}
-          aria-expanded={pushMenuOpen}
-        >
-          🔔
-        </button>
-        {pushMenuOpen && (
-          <div className="push-popover mobile-push-popover" role="menu">
-            <button type="button" role="menuitem" onClick={handleTestPing}>Send test ping</button>
-            <button type="button" role="menuitem" onClick={handleMutePush}>Mute check-ins</button>
-          </div>
-        )}
-      </div>
       <aside className="sidebar">
         <div className="brand" style={{ justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -510,24 +474,6 @@ export default function App() {
         <div className="sidebar-footer">
           <div className="avatar">CN</div>
           <div><strong>Calvin</strong><small>Personal space</small></div>
-          <div className="push-bell-wrap" ref={pushMenuRef}>
-            <button
-              className={`logout-button push-bell${pushEnabled ? ' active' : ''}`}
-              onClick={handlePushBellClick}
-              title={pushEnabled ? 'Check-in options' : 'Enable Check-ins'}
-              aria-label={pushEnabled ? 'Check-in options' : 'Enable Check-ins'}
-              aria-expanded={pushMenuOpen}
-            >
-              🔔
-            </button>
-            {pushMenuOpen && (
-              <div className="push-popover" role="menu">
-                <button type="button" role="menuitem" onClick={handleTestPing}>Send test ping</button>
-                <button type="button" role="menuitem" onClick={handleMutePush}>Mute check-ins</button>
-              </div>
-            )}
-          </div>
-          <button className="logout-button" onClick={() => supabase.auth.signOut()} title="Sign out" aria-label="Sign out">↗</button>
         </div>
       </aside>
 
@@ -543,6 +489,16 @@ export default function App() {
             <Alex
               sidebarOpen={sidebarOpen}
               onOpenSidebar={() => setSidebarOpen(true)}
+            />
+          )}
+          {activeTab === 'settings' && (
+            <Settings
+              pushEnabled={pushEnabled}
+              pushPermission={pushPermission}
+              onEnablePush={handleEnablePush}
+              onSendTestPing={handleTestPing}
+              onMutePush={handleMutePush}
+              onSignOut={() => supabase.auth.signOut()}
             />
           )}
         </ErrorBoundary>

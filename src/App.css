@@ -652,79 +652,6 @@ select {
   color: var(--muted);
 }
 
-.push-bell-wrap {
-  position: relative;
-  margin-left: auto;
-}
-
-.push-bell-wrap + .logout-button {
-  margin-left: 0;
-}
-
-.push-bell {
-  margin-left: 0;
-  color: var(--muted);
-  transition: color 0.15s ease, background 0.15s ease;
-}
-
-.push-bell.active {
-  color: var(--accent-warm, #c97a40);
-  background: rgba(201, 122, 64, 0.12);
-}
-
-.mobile-bell-wrap {
-  display: none;
-}
-
-.mobile-bell-btn {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--panel);
-  color: var(--muted);
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
-}
-
-.mobile-bell-btn.active {
-  color: var(--accent-warm, #c97a40);
-  background: rgba(201, 122, 64, 0.12);
-  border-color: rgba(201, 122, 64, 0.35);
-}
-
-.push-popover {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 10px);
-  width: 168px;
-  padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--panel);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
-  z-index: 40;
-}
-
-.push-popover button {
-  width: 100%;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text);
-  padding: 9px 10px;
-  text-align: left;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.push-popover button:hover {
-  background: rgba(232, 224, 210, 0.08);
-  color: var(--accent-warm, #c97a40);
-}
-
 .push-toast {
   position: fixed;
   left: 50%;
@@ -794,19 +721,6 @@ select {
 }
 
 @media (max-width: 760px) {
-  .mobile-bell-wrap {
-    position: fixed;
-    top: 18px;
-    right: 16px;
-    z-index: 40;
-    display: block;
-  }
-
-  .mobile-push-popover {
-    top: calc(100% + 8px);
-    bottom: auto;
-  }
-
   .app-shell {
     display: block;
   }
@@ -890,15 +804,27 @@ select {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 4px;
-    font-size: 9px;
+    gap: 3px;
+    min-width: 0;
+    padding: 2px 1px;
+    font-size: 8px;
+  }
+  .bottom-nav button span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bottom-nav svg {
+    width: 18px;
+    height: 18px;
   }
   .bottom-nav button.active {
     color: var(--accent);
   }
   .bottom-nav svg {
-    width: 20px;
-    height: 20px;
+    width: 18px;
+    height: 18px;
   }
   .invoice-header {
     height: 96px;
@@ -910,10 +836,6 @@ select {
 }
 
 @media (min-width: 761px) {
-  .mobile-bell-btn,
-  .mobile-bell-wrap {
-    display: none;
-  }
   .app-shell.sidebar-hidden {
     grid-template-columns: 1fr !important;
   }
