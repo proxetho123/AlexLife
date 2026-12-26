@@ -1,3 +1,17 @@
+import { createClient } from '@supabase/supabase-js';
+
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseAuthKey =
+  process.env.SUPABASE_ANON_KEY ||
+  process.env.VITE_SUPABASE_ANON_KEY ||
+  process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+function getBearerToken(req) {
+  const authorization = req.headers.authorization;
+  if (!authorization?.startsWith('Bearer ')) return null;
+  return authorization.slice('Bearer '.length).trim() || null;
+}
+
 const MODEL_CHAIN = [
   {
     id: 'gemini-3.5-flash-lite',
@@ -25,6 +39,20 @@ const MODEL_CHAIN = [
 ];
 
 export default async function handler(req, res) {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  if (!supabaseUrl || !supabaseAuthKey) {
+    return res.status(500).json({ error: 'Server authentication is not configured.' });
+  }
+
+  const supabase = createClient(supabaseUrl, supabaseAuthKey);
+  const { data: { user }, error } = await supabase.auth.getUser(token);
+  if (error || !user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+
   if (req.method === 'GET') {
     return res.status(200).json({
       models: MODEL_CHAIN.map((m) => ({

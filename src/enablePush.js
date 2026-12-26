@@ -1,3 +1,5 @@
+import { supabase } from './supabaseClient';
+
 function urlBase64ToUint8Array(base64String) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -33,9 +35,18 @@ export async function enablePushNotifications() {
   });
 
   // Auto-save this device's subscription to Supabase
+  const { data: sessionData } = await supabase.auth.getSession();
+  const accessToken = sessionData?.session?.access_token;
+  if (!accessToken) {
+    throw new Error('Your session has expired. Please sign in again.');
+  }
+
   const res = await fetch('/api/subscribe', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
     body: JSON.stringify({ subscription }),
   });
 

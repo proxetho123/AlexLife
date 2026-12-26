@@ -65,10 +65,8 @@ const MESSAGES = [
 
 export default async function handler(req, res) {
   try {
-    if (
-      process.env.CRON_SECRET &&
-      req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`
-    ) {
+    const cronSecret = process.env.CRON_SECRET;
+    if (!cronSecret || req.headers.authorization !== `Bearer ${cronSecret}`) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
 

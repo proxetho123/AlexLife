@@ -235,8 +235,15 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
   }, [chats]);
 
   useEffect(() => {
-    fetch('/api/chat')
-      .then((r) => (r.ok ? r.json() : null))
+    supabase.auth.getSession()
+      .then(({ data }) => data?.session?.access_token)
+      .then((accessToken) => {
+        if (!accessToken) return null;
+        return fetch('/api/chat', {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+      })
+      .then((r) => (r?.ok ? r.json() : null))
       .then((data) => {
         if (data?.models) setModels(data.models);
       })
@@ -324,9 +331,18 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
         .filter((m) => m.role === 'user' || m.role === 'assistant')
         .map(({ role, content }) => ({ role, content }));
 
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (!accessToken) {
+        throw new Error('Your session has expired. Please sign in again.');
+      }
+
       const res = await fetch('/api/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
         body: JSON.stringify({ messages: payload }),
       });
 
