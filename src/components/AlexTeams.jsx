@@ -202,6 +202,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
   const [loading, setLoading] = useState(false);
   const [pendingHandoff, setPendingHandoff] = useState(null);
   const bottomRef = useRef(null);
+  const chatInputRef = useRef(null);
 
   useEffect(() => {
     try {
@@ -250,6 +251,13 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [activeMessages.length, loading, pendingHandoff, teamView, chatTarget, activeThread?.id]);
+
+  useEffect(() => {
+    const el = chatInputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  }, [chatInput, teamView, chatTarget]);
 
   function ensureBucket(prev, roomKey) {
     const existing = prev[roomKey];
@@ -509,7 +517,6 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
       role: m.role === 'user' ? 'user' : 'assistant',
       content: m.content,
     }));
-    
 
     const speakerGuard = `You are ${member.name} (${member.role}). Reply strictly in your own voice as a single speaker. Never write [Name]: prefixes, dialogue tags, or responses on behalf of other team members.`;
     const combinedSystemPrompt = member.systemPrompt
@@ -535,6 +542,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     return {
       reply: stripSpeakerPrefix(data.reply || 'No reply returned.', member.name),
       model: data.model || member.model || 'Auto Fallback',
+      sources: Array.isArray(data.sources) ? data.sources : [],
     };
   }
 
@@ -560,7 +568,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     setLoading(true);
 
     try {
-      const { reply, model } = await callMemberApi(activeMember, text, historySnapshot);
+      const { reply, model, sources } = await callMemberApi(activeMember, text, historySnapshot);
       appendMessageToThread(currentChatKey, threadId, {
         id: uid('msg'),
         role: 'assistant',
@@ -569,6 +577,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         memberId: activeMember.id,
         content: reply,
         model,
+        sources,
         createdAt: new Date().toISOString(),
       });
     } catch (err) {
@@ -579,6 +588,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         senderRole: 'Error',
         content: `Error: ${err.message}`,
         model: 'Unavailable',
+        sources: [],
         createdAt: new Date().toISOString(),
       });
     } finally {
@@ -593,7 +603,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     setPendingHandoff(null);
 
     try {
-      const { reply, model } = await callMemberApi(targetMember, promptText, historySnapshot);
+      const { reply, model, sources } = await callMemberApi(targetMember, promptText, historySnapshot);
       const aiMsg = {
         id: uid('msg'),
         role: 'assistant',
@@ -602,6 +612,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         memberId: targetMember.id,
         content: reply,
         model,
+        sources,
         createdAt: new Date().toISOString(),
       };
       appendMessageToThread(teamChatKey, threadId, aiMsg);
@@ -633,6 +644,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         senderRole: 'Error',
         content: `Error: ${err.message}`,
         model: 'Unavailable',
+        sources: [],
         createdAt: new Date().toISOString(),
       });
     } finally {
@@ -1120,9 +1132,9 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             <div style={styles.chatControlBar}>
               <div style={styles.controlGroup}>
                 <span style={styles.modelBadge}>
-                   {isTeamRoom
-                      ? activeTeam?.name || 'Room'
-                     : MODEL_OPTIONS.find((m) => m.id === activeMember?.model)?.label || activeMember?.model}
+                  {isTeamRoom
+                    ? activeTeam?.name || 'Room'
+                    : MODEL_OPTIONS.find((m) => m.id === activeMember?.model)?.label || activeMember?.model}
                 </span>
 
                 <span style={styles.controlLabel}>
@@ -1257,6 +1269,26 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                         </div>
                       )}
                       <div style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>
+                      {msg.role !== 'user' && msg.sources?.length > 0 && (
+                        <details style={{ marginTop: '8px', fontSize: '12px', color: 'var(--muted, #a39787)' }}>
+                          <summary style={{ cursor: 'pointer', userSelect: 'none' }}>
+                            Sources ({msg.sources.length})
+                          </summary>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '6px' }}>
+                            {msg.sources.map((s, idx) => (
+                              <a
+                                key={s.url || idx}
+                                href={s.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{ color: 'var(--accent-warm, #c97a40)', textDecoration: 'none' }}
+                              >
+                                {s.title || s.url}
+                              </a>
+                            ))}
+                          </div>
+                        </details>
+                      )}
                       <div className="msg-meta">
                         {msg.model && <span>{msg.model} · </span>}
                         <span>{formatTime(msg.createdAt)}</span>
@@ -1356,10 +1388,17 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
               onSubmit={isTeamRoom ? handleSendTeamMessage : handleSendMemberMessage}
               style={styles.inputBar}
             >
-              <input
-                type="text"
+              <textarea
+                ref={chatInputRef}
+                rows={1}
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    e.currentTarget.form?.requestSubmit();
+                  }
+                }}
                 placeholder={
                   isTeamRoom
                     ? activeMembers.length === 0
@@ -1367,7 +1406,15 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                       : `Message ${activeTeam.name} team chat...`
                     : `Message ${activeMember?.name}...`
                 }
-                style={styles.chatInput}
+                style={{
+                  ...styles.chatInput,
+                  resize: 'none',
+                  minHeight: '44px',
+                  maxHeight: '140px',
+                  overflowY: 'auto',
+                  fontFamily: 'inherit',
+                  lineHeight: 1.4,
+                }}
                 disabled={loading || (isTeamRoom && activeMembers.length === 0)}
               />
               <button

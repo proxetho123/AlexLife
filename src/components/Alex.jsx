@@ -150,6 +150,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
   const [isMobile, setIsMobile] = useState(() => window.innerWidth <= 760);
   const [showHistory, setShowHistory] = useState(() => window.innerWidth > 760);
   const bottomRef = useRef(null);
+  const textareaRef = useRef(null);
 
   const activeChat = chats.find((c) => c.id === activeChatId) ?? chats[0];
 
@@ -166,6 +167,13 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  }, [input, activeChatId]);
 
   // Load & live-sync chats from Supabase across devices and tabs
   useEffect(() => {
@@ -381,6 +389,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
               role: 'assistant',
               content: `Error: ${data.error || 'Request failed.'}`,
               model: 'Unavailable',
+              sources: [],
               createdAt: new Date().toISOString(),
             },
           ],
@@ -403,6 +412,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
             content: data.reply,
             model: usedModel,
             label: data.label,
+            sources: Array.isArray(data.sources) ? data.sources : [],
             createdAt: new Date().toISOString(),
           },
         ],
@@ -419,6 +429,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
             role: 'assistant',
             content: `Network error: ${err.message}`,
             model: 'Offline',
+            sources: [],
             createdAt: new Date().toISOString(),
           },
         ],
@@ -518,27 +529,27 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
               }}
             >
               <FormattedMessage content={msg.content} />
-{msg.role === 'assistant' && msg.sources?.length > 0 && (
-  <details style={{ marginTop: '8px', fontSize: '12px', color: 'var(--muted, #a39787)' }}>
-    <summary style={{ cursor: 'pointer', userSelect: 'none' }}>
-      Sources ({msg.sources.length})
-    </summary>
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '6px' }}>
-      {msg.sources.map((s, idx) => (
-        <a
-          key={s.url || idx}
-          href={s.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{ color: 'var(--accent-warm, #c97a40)', textDecoration: 'none' }}
-        >
-          {s.title || s.url}
-        </a>
-      ))}
-    </div>
-  </details>
-)}
-    
+              {msg.role === 'assistant' && msg.sources?.length > 0 && (
+                <details style={{ marginTop: '8px', fontSize: '12px', color: 'var(--muted, #a39787)' }}>
+                  <summary style={{ cursor: 'pointer', userSelect: 'none' }}>
+                    Sources ({msg.sources.length})
+                  </summary>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '6px' }}>
+                    {msg.sources.map((s, idx) => (
+                      <a
+                        key={s.url || idx}
+                        href={s.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: 'var(--accent-warm, #c97a40)', textDecoration: 'none' }}
+                      >
+                        {s.title || s.url}
+                      </a>
+                    ))}
+                  </div>
+                </details>
+              )}
+
               {(msg.role === 'assistant' && msg.model) || msg.createdAt ? (
                 <div style={styles.modelTag}>
                   {msg.role === 'assistant' && msg.model && (
@@ -564,27 +575,28 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
 
         <form onSubmit={sendMessage} style={styles.inputBar}>
           <textarea
-           rows={1}
-           value={input}
-           onChange={(e) => setInput(e.target.value)}
-           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-             e.currentTarget.form?.requestSubmit();
-                }
-               }}
-               placeholder="Message Alex..."
-               style={{
-               ...styles.input,
-               resize: 'none',
-               minHeight: '44px',
-               maxHeight: '140px',
-                overflowY: 'auto',
-               fontFamily: 'inherit',
-               lineHeight: 1.4,
+            ref={textareaRef}
+            rows={1}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+            placeholder="Message Alex..."
+            style={{
+              ...styles.input,
+              resize: 'none',
+              minHeight: '44px',
+              maxHeight: '140px',
+              overflowY: 'auto',
+              fontFamily: 'inherit',
+              lineHeight: 1.4,
             }}
             disabled={loading}
-        />
+          />
 
           <button type="submit" disabled={loading || !input.trim()} style={styles.sendBtn}>
             Send
@@ -867,3 +879,4 @@ const styles = {
     padding: '0 4px',
   },
 };
+
