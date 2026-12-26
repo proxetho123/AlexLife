@@ -70,10 +70,12 @@ function SubHubPopup({ items, active, onSelect, onClose }) {
   return (
     <>
       <div
+        className="subhub-backdrop"
         onClick={onClose}
         style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,0.28)' }}
       />
       <div
+        className="subhub-menu"
         role="menu"
         style={{
           position: 'fixed',
@@ -96,6 +98,7 @@ function SubHubPopup({ items, active, onSelect, onClose }) {
           return (
             <button
               key={item.id}
+              className="subhub-item"
               type="button"
               role="menuitem"
               onClick={() => {
