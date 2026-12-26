@@ -542,14 +542,29 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
         </div>
 
         <form onSubmit={sendMessage} style={styles.inputBar}>
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Message Alex..."
-            style={styles.input}
+          <textarea
+           rows={1}
+           value={input}
+           onChange={(e) => setInput(e.target.value)}
+           onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+             e.currentTarget.form?.requestSubmit();
+                }
+               }}
+               placeholder="Message Alex..."
+               style={{
+               ...styles.input,
+               resize: 'none',
+               minHeight: '44px',
+               maxHeight: '140px',
+                overflowY: 'auto',
+               fontFamily: 'inherit',
+               lineHeight: 1.4,
+            }}
             disabled={loading}
-          />
+        />
+
           <button type="submit" disabled={loading || !input.trim()} style={styles.sendBtn}>
             Send
           </button>
