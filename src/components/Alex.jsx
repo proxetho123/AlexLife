@@ -468,7 +468,6 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
                 </button>
               )}
               <h2 style={styles.title}>Alex</h2>
-              <span style={styles.activeBadge}>{lastUsedModel || activeModel}</span>
             </div>
 
             <button
@@ -653,13 +652,6 @@ const styles = {
     fontWeight: 600,
     letterSpacing: '-0.02em',
     color: 'var(--text, #ede6d8)',
-  },
-  activeBadge: {
-    fontSize: '12px',
-    color: 'var(--muted, #a39787)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
   },
   historyToggleBtn: {
     padding: '5px 12px',
