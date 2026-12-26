@@ -9,6 +9,7 @@ import { Notes } from './components/Notes'
 import { Trackers } from './components/Trackers'
 import { useLocalStorage } from './hooks/useLocalStorage'
 import Alex from './components/Alex'
+import AlexTeams from './components/AlexTeams'
 import Settings from './components/Settings'
 
 function createTemporaryId(type) {
@@ -64,6 +65,11 @@ const todaySubTabs = [
 
 const workSubTabs = [
   { id: 'invoices', label: 'Invoices' },
+]
+
+const alexSubTabs = [
+  { id: 'daily', label: 'Daily Alex' },
+  { id: 'teams', label: 'Alex Teams' },
 ]
 
 function SubHubPopup({ isOpen, menuKey, items, active, onSelect, onClose }) {
@@ -149,10 +155,11 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('today')
   const [todaySubTab, setTodaySubTab] = useState('overview')
   const [workSubTab, setWorkSubTab] = useState('invoices')
+  const [alexSubTab, setAlexSubTab] = useState('daily')
   const [openMenu, setOpenMenu] = useState(null)
 
   const handleTabClick = (tabId) => {
-    if (tabId === 'today' || tabId === 'work') {
+    if (tabId === 'today' || tabId === 'work' || tabId === 'alex') {
       setOpenMenu((prev) => (prev === tabId ? null : tabId))
       return
     }
@@ -571,7 +578,7 @@ export default function App() {
 
       <main className="main-content" style={{ position: 'relative' }}>
         {syncError && <div className="sync-error">{syncError}</div>}
-        <ErrorBoundary key={`${activeTab}-${todaySubTab}-${workSubTab}`}>
+        <ErrorBoundary key={`${activeTab}-${todaySubTab}-${workSubTab}-${alexSubTab}`}>
           {activeTab === 'today' && (
             <>
               {todaySubTab === 'overview' && <Today tasks={tasks} addTask={addTask} updateTask={updateTask} />}
@@ -586,10 +593,9 @@ export default function App() {
             </>
           )}
           {activeTab === 'alex' && (
-            <Alex
-              sidebarOpen={sidebarOpen}
-              onOpenSidebar={() => setSidebarOpen(true)}
-            />
+            alexSubTab === 'daily'
+              ? <Alex sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
+              : <AlexTeams sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
           )}
           {activeTab === 'settings' && (
             <Settings
@@ -625,6 +631,18 @@ export default function App() {
         onSelect={(id) => {
           setActiveTab('work')
           setWorkSubTab(id)
+        }}
+        onClose={() => setOpenMenu(null)}
+      />
+
+      <SubHubPopup
+        isOpen={openMenu === 'alex'}
+        menuKey="alex"
+        items={alexSubTabs}
+        active={alexSubTab}
+        onSelect={(id) => {
+          setActiveTab('alex')
+          setAlexSubTab(id)
         }}
         onClose={() => setOpenMenu(null)}
       />
