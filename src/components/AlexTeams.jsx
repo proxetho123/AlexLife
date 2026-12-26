@@ -12,14 +12,14 @@ const INITIAL_DEPARTMENTS = [
         id: 'team-landscape',
         name: 'Landscape',
         description: 'Planting palettes, site grading, microhabitats & tender drawings',
-        specialists: [
+        members: [
           {
-            id: 'spec-land-1',
+            id: 'mem-land-1',
             name: 'Planting Lead',
-            role: 'Tropical & Biophilic Planting Specialist',
+            role: 'Tropical & Biophilic Planting Member',
             model: 'gemini-3.5-flash-lite',
             systemPrompt:
-              'You are a landscape architecture specialist focused on tropical planting palettes, drainage, microhabitats, and biophilic spatial frameworks.',
+              'You are a landscape architecture member focused on tropical planting palettes, drainage, microhabitats, and biophilic spatial frameworks.',
           },
         ],
       },
@@ -27,14 +27,14 @@ const INITIAL_DEPARTMENTS = [
         id: 'team-arch',
         name: 'Architecture',
         description: 'Massing, floor plans, sections & statutory compliance',
-        specialists: [
+        members: [
           {
-            id: 'spec-arch-1',
+            id: 'mem-arch-1',
             name: 'Spatial Lead',
-            role: 'Architectural Drafting & Compliance Specialist',
+            role: 'Architectural Drafting & Compliance Member',
             model: 'gemini-3.5-flash-lite',
             systemPrompt:
-              'You are an architectural design specialist focused on spatial layouts, section drawings, circulation, and clean minimalist documentation.',
+              'You are an architectural design member focused on spatial layouts, section drawings, circulation, and clean minimalist documentation.',
           },
         ],
       },
@@ -51,7 +51,16 @@ function loadDepartments() {
     const raw = localStorage.getItem(TEAMS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) {
+        // Normalize older "specialists" entries to "members" if present
+        return parsed.map((d) => ({
+          ...d,
+          teams: (d.teams || []).map((t) => ({
+            ...t,
+            members: t.members ?? t.specialists ?? [],
+          })),
+        }));
+      }
     }
   } catch {
     // ignore corrupted storage
@@ -80,11 +89,11 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
   const [teamDesc, setTeamDesc] = useState('');
   const [showTeamForm, setShowTeamForm] = useState(false);
 
-  const [specName, setSpecName] = useState('');
-  const [specRole, setSpecRole] = useState('');
-  const [specModel, setSpecModel] = useState(MODEL_OPTIONS[0].id);
-  const [specPrompt, setSpecPrompt] = useState('');
-  const [showSpecForm, setShowSpecForm] = useState(false);
+  const [memberName, setMemberName] = useState('');
+  const [memberRole, setMemberRole] = useState('');
+  const [memberModel, setMemberModel] = useState(MODEL_OPTIONS[0].id);
+  const [memberPrompt, setMemberPrompt] = useState('');
+  const [showMemberForm, setShowMemberForm] = useState(false);
 
   useEffect(() => {
     try {
@@ -131,8 +140,8 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     const nextTeam = {
       id: uid('team'),
       name,
-      description: teamDesc.trim() || 'Specialized team',
-      specialists: [],
+      description: teamDesc.trim() || 'Focused team',
+      members: [],
     };
     setDepartments((prev) =>
       prev.map((d) =>
@@ -157,17 +166,17 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     if (activeTeamId === teamId) setActiveTeamId(null);
   }
 
-  // --- Specialist handlers ---
-  function handleCreateSpecialist(e) {
+  // --- Member handlers ---
+  function handleCreateMember(e) {
     e.preventDefault();
-    const name = specName.trim();
+    const name = memberName.trim();
     if (!name || !activeDept || !activeTeam) return;
-    const nextSpec = {
-      id: uid('spec'),
+    const nextMember = {
+      id: uid('mem'),
       name,
-      role: specRole.trim() || 'AI Specialist',
-      model: specModel,
-      systemPrompt: specPrompt.trim(),
+      role: memberRole.trim() || 'AI Member',
+      model: memberModel,
+      systemPrompt: memberPrompt.trim(),
     };
     setDepartments((prev) =>
       prev.map((d) =>
@@ -178,19 +187,19 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
               teams: d.teams.map((t) =>
                 t.id !== activeTeam.id
                   ? t
-                  : { ...t, specialists: [...t.specialists, nextSpec] }
+                  : { ...t, members: [...(t.members || []), nextMember] }
               ),
             }
       )
     );
-    setSpecName('');
-    setSpecRole('');
-    setSpecPrompt('');
-    setSpecModel(MODEL_OPTIONS[0].id);
-    setShowSpecForm(false);
+    setMemberName('');
+    setMemberRole('');
+    setMemberPrompt('');
+    setMemberModel(MODEL_OPTIONS[0].id);
+    setShowMemberForm(false);
   }
 
-  function handleDeleteSpecialist(specId) {
+  function handleDeleteMember(memberId) {
     if (!activeDept || !activeTeam) return;
     setDepartments((prev) =>
       prev.map((d) =>
@@ -201,11 +210,21 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
               teams: d.teams.map((t) =>
                 t.id !== activeTeam.id
                   ? t
-                  : { ...t, specialists: t.specialists.filter((s) => s.id !== specId) }
+                  : { ...t, members: (t.members || []).filter((m) => m.id !== memberId) }
               ),
             }
       )
     );
+  }
+
+  function handleGoBack() {
+    if (activeTeam) {
+      setActiveTeamId(null);
+      setShowMemberForm(false);
+    } else if (activeDept) {
+      setActiveDeptId(null);
+      setShowTeamForm(false);
+    }
   }
 
   return (
@@ -221,6 +240,15 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                 aria-label="Show AlexLife menu"
               >
                 ☰
+              </button>
+            )}
+            {(activeDept || activeTeam) && (
+              <button
+                type="button"
+                onClick={handleGoBack}
+                style={styles.backBtn}
+              >
+                ← Back{activeTeam ? ` to ${activeDept.name}` : ' to Departments'}
               </button>
             )}
             <button
@@ -268,7 +296,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
               ? activeTeam.description
               : activeDept
               ? activeDept.description
-              : 'Organize AI teams by department, then configure specialists inside each team.'}
+              : 'Organize AI teams by department, then configure members inside each team.'}
           </p>
         </div>
 
@@ -293,10 +321,10 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         {activeTeam && (
           <button
             type="button"
-            onClick={() => setShowSpecForm((v) => !v)}
+            onClick={() => setShowMemberForm((v) => !v)}
             style={styles.primaryBtn}
           >
-            {showSpecForm ? 'Cancel' : '+ Add Specialist'}
+            {showMemberForm ? 'Cancel' : '+ Add Member'}
           </button>
         )}
       </header>
@@ -327,8 +355,8 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
 
           <div style={styles.grid}>
             {departments.map((dept) => {
-              const totalSpecialists = dept.teams.reduce(
-                (sum, t) => sum + (t.specialists?.length || 0),
+              const totalMembers = dept.teams.reduce(
+                (sum, t) => sum + ((t.members || []).length),
                 0
               );
               return (
@@ -354,7 +382,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                       {dept.teams.length} {dept.teams.length === 1 ? 'Team' : 'Teams'}
                     </span>
                     <span style={styles.badge}>
-                      {totalSpecialists} {totalSpecialists === 1 ? 'Specialist' : 'Specialists'}
+                      {totalMembers} {totalMembers === 1 ? 'Member' : 'Members'}
                     </span>
                   </div>
                 </div>
@@ -394,62 +422,64 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             </div>
           ) : (
             <div style={styles.grid}>
-              {activeDept.teams.map((team) => (
-                <div
-                  key={team.id}
-                  onClick={() => setActiveTeamId(team.id)}
-                  style={styles.card}
-                >
-                  <div style={styles.cardTop}>
-                    <h2 style={styles.cardTitle}>{team.name}</h2>
-                    <button
-                      type="button"
-                      onClick={(e) => handleDeleteTeam(e, team.id)}
-                      style={styles.deleteBtn}
-                      title="Delete team"
-                    >
-                      ×
-                    </button>
+              {activeDept.teams.map((team) => {
+                const count = (team.members || []).length;
+                return (
+                  <div
+                    key={team.id}
+                    onClick={() => setActiveTeamId(team.id)}
+                    style={styles.card}
+                  >
+                    <div style={styles.cardTop}>
+                      <h2 style={styles.cardTitle}>{team.name}</h2>
+                      <button
+                        type="button"
+                        onClick={(e) => handleDeleteTeam(e, team.id)}
+                        style={styles.deleteBtn}
+                        title="Delete team"
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <p style={styles.cardDesc}>{team.description}</p>
+                    <div style={styles.metaRow}>
+                      <span style={styles.badge}>
+                        {count} {count === 1 ? 'Member' : 'Members'}
+                      </span>
+                    </div>
                   </div>
-                  <p style={styles.cardDesc}>{team.description}</p>
-                  <div style={styles.metaRow}>
-                    <span style={styles.badge}>
-                      {team.specialists.length}{' '}
-                      {team.specialists.length === 1 ? 'Specialist' : 'Specialists'}
-                    </span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </>
       )}
 
-      {/* LEVEL 3: SPECIALISTS */}
+      {/* LEVEL 3: MEMBERS */}
       {activeDept && activeTeam && (
         <>
-          {showSpecForm && (
-            <form onSubmit={handleCreateSpecialist} style={styles.formCard}>
+          {showMemberForm && (
+            <form onSubmit={handleCreateMember} style={styles.formCard}>
               <div style={styles.splitRow}>
                 <input
                   type="text"
-                  placeholder="Specialist name (e.g. Julian)"
-                  value={specName}
-                  onChange={(e) => setSpecName(e.target.value)}
+                  placeholder="Member name (e.g. Julian)"
+                  value={memberName}
+                  onChange={(e) => setMemberName(e.target.value)}
                   style={styles.input}
                   required
                 />
                 <input
                   type="text"
                   placeholder="Role title (e.g. Planting Lead)"
-                  value={specRole}
-                  onChange={(e) => setSpecRole(e.target.value)}
+                  value={memberRole}
+                  onChange={(e) => setMemberRole(e.target.value)}
                   style={styles.input}
                 />
               </div>
               <select
-                value={specModel}
-                onChange={(e) => setSpecModel(e.target.value)}
+                value={memberModel}
+                onChange={(e) => setMemberModel(e.target.value)}
                 style={styles.input}
               >
                 {MODEL_OPTIONS.map((m) => (
@@ -459,43 +489,43 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                 ))}
               </select>
               <textarea
-                placeholder="System prompt / instructions for this specialist..."
-                value={specPrompt}
-                onChange={(e) => setSpecPrompt(e.target.value)}
+                placeholder="System prompt / instructions for this member..."
+                value={memberPrompt}
+                onChange={(e) => setMemberPrompt(e.target.value)}
                 style={{ ...styles.input, minHeight: '96px', resize: 'vertical' }}
               />
-              <button type="submit" style={styles.saveBtn}>Save Specialist</button>
+              <button type="submit" style={styles.saveBtn}>Save Member</button>
             </form>
           )}
 
-          {activeTeam.specialists.length === 0 ? (
+          {(activeTeam.members || []).length === 0 ? (
             <div style={styles.emptyCard}>
-              No specialists yet in <strong>{activeTeam.name}</strong>. Click <strong>+ Add Specialist</strong> to configure your first assistant.
+              No members yet in <strong>{activeTeam.name}</strong>. Click <strong>+ Add Member</strong> to configure your first assistant.
             </div>
           ) : (
             <div style={styles.grid}>
-              {activeTeam.specialists.map((spec) => (
-                <div key={spec.id} style={{ ...styles.card, cursor: 'default' }}>
+              {(activeTeam.members || []).map((member) => (
+                <div key={member.id} style={{ ...styles.card, cursor: 'default' }}>
                   <div style={styles.cardTop}>
                     <div>
-                      <h2 style={styles.cardTitle}>{spec.name}</h2>
-                      <div style={styles.roleText}>{spec.role}</div>
+                      <h2 style={styles.cardTitle}>{member.name}</h2>
+                      <div style={styles.roleText}>{member.role}</div>
                     </div>
                     <button
                       type="button"
-                      onClick={() => handleDeleteSpecialist(spec.id)}
+                      onClick={() => handleDeleteMember(member.id)}
                       style={styles.deleteBtn}
-                      title="Delete specialist"
+                      title="Delete member"
                     >
                       ×
                     </button>
                   </div>
                   <p style={styles.cardDesc}>
-                    {spec.systemPrompt || 'No custom system prompt set yet.'}
+                    {member.systemPrompt || 'No custom system prompt set yet.'}
                   </p>
                   <div style={styles.metaRow}>
                     <span style={styles.modelBadge}>
-                      {MODEL_OPTIONS.find((m) => m.id === spec.model)?.label || spec.model}
+                      {MODEL_OPTIONS.find((m) => m.id === member.model)?.label || member.model}
                     </span>
                   </div>
                 </div>
@@ -525,8 +555,8 @@ const styles = {
     display: 'flex',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: '6px',
-    marginBottom: '8px',
+    gap: '8px',
+    marginBottom: '10px',
   },
   menuBtn: {
     padding: '3px 9px',
@@ -534,6 +564,16 @@ const styles = {
     border: '1px solid var(--line, rgba(232,224,210,0.14))',
     background: 'transparent',
     color: 'var(--text, #ede6d8)',
+    cursor: 'pointer',
+  },
+  backBtn: {
+    padding: '5px 11px',
+    borderRadius: '8px',
+    border: '1px solid var(--line, rgba(232,224,210,0.16))',
+    background: 'rgba(232, 224, 210, 0.06)',
+    color: 'var(--text, #ede6d8)',
+    fontSize: '12px',
+    fontWeight: 600,
     cursor: 'pointer',
     marginRight: '4px',
   },
