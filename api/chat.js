@@ -1,10 +1,10 @@
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseUrl =
+  process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
 const supabaseAuthKey =
-  process.env.SUPABASE_ANON_KEY ||
-  process.env.VITE_SUPABASE_ANON_KEY ||
-  process.env.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  process.env.VITE_SUPABASE_ANON_KEY;
 
 function getBearerToken(req) {
   const authorization = req.headers.authorization;
@@ -43,8 +43,15 @@ export default async function handler(req, res) {
   if (!token) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
-  if (!supabaseUrl || !supabaseAuthKey) {
-    return res.status(500).json({ error: 'Server authentication is not configured.' });
+  if (!supabaseUrl) {
+    return res.status(500).json({
+      error: 'Missing SUPABASE_URL or VITE_SUPABASE_URL',
+    });
+  }
+  if (!supabaseAuthKey) {
+    return res.status(500).json({
+      error: 'Missing SUPABASE_SERVICE_ROLE_KEY or VITE_SUPABASE_ANON_KEY',
+    });
   }
 
   const supabase = createClient(supabaseUrl, supabaseAuthKey);

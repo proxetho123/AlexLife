@@ -13,18 +13,19 @@ export default async function handler(req, res) {
       return res.status(401).json({ error: 'Missing Bearer access token' });
     }
 
-    const supabaseUrl = process.env.SUPABASE_URL;
-    const supabaseAnonKey =
-      process.env.SUPABASE_ANON_KEY ||
-      process.env.VITE_SUPABASE_ANON_KEY;
+    const supabaseUrl =
+      process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
     const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const supabaseAuthKey =
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.VITE_SUPABASE_ANON_KEY;
 
     if (!supabaseUrl) {
       return res.status(500).json({ error: 'Missing SUPABASE_URL' });
     }
-    if (!supabaseAnonKey) {
+    if (!supabaseAuthKey) {
       return res.status(500).json({
-        error: 'Missing SUPABASE_ANON_KEY or VITE_SUPABASE_ANON_KEY',
+        error: 'Missing SUPABASE_SERVICE_ROLE_KEY or VITE_SUPABASE_ANON_KEY',
       });
     }
     if (!supabaseServiceRoleKey) {
@@ -33,7 +34,7 @@ export default async function handler(req, res) {
       });
     }
 
-    const supabaseAuth = createClient(supabaseUrl, supabaseAnonKey);
+    const supabaseAuth = createClient(supabaseUrl, supabaseAuthKey);
     const { data: { user }, error: authError } =
       await supabaseAuth.auth.getUser(token);
     if (authError || !user) {
