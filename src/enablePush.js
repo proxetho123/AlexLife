@@ -35,9 +35,12 @@ export async function enablePushNotifications() {
   });
 
   // Auto-save this device's subscription to Supabase
-  const { data: sessionData } = await supabase.auth.getSession();
-  const accessToken = sessionData?.session?.access_token;
-  if (!accessToken) {
+  const { data: { session }, error: sessionError } =
+    await supabase.auth.getSession();
+  if (sessionError) {
+    throw new Error(`Could not read Supabase session: ${sessionError.message}`);
+  }
+  if (!session?.access_token) {
     throw new Error('Your session has expired. Please sign in again.');
   }
 
@@ -45,13 +48,25 @@ export async function enablePushNotifications() {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${accessToken}`,
+      Authorization: `Bearer ${session.access_token}`,
     },
     body: JSON.stringify({ subscription }),
   });
 
+  let serverMessage = '';
+  try {
+    const data = await res.clone().json();
+    serverMessage = data?.error || data?.message || '';
+  } catch {
+    serverMessage = await res.text();
+  }
+
   if (!res.ok) {
-    throw new Error('Failed to save push subscription');
+    throw new Error(
+      serverMessage
+        ? `Subscription failed (${res.status}): ${serverMessage}`
+        : `Subscription failed (${res.status})`
+    );
   }
 
   return subscription;
