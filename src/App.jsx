@@ -19,7 +19,7 @@ const icons = {
   today: <><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M8 2v4M16 2v4M3 9h18"/></>,
   work: <><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M2 13h20"/></>,
   alex: <><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></>,
-  settings: <><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.82 1.82-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.04 1.56V20h-2.58v-.08a1.7 1.7 0 0 0-1.04-1.56 1.7 1.7 0 0 0-1.88.34l-.06.06-1.82-1.82.06-.06A1.7 1.7 0 0 0 7.98 15a1.7 1.7 0 0 0-1.56-1.04H6v-2.58h.42A1.7 1.7 0 0 0 7.98 10a1.7 1.7 0 0 0-.34-1.88l-.06-.06 1.82-1.82.06.06A1.7 1.7 0 0 0 11.34 6a1.7 1.7 0 0 0 1.04-1.56V4h2.58v.44A1.7 1.7 0 0 0 16 6a1.7 0 0 0 1.88-.34l.06-.06 1.82 1.82-.06.06A1.7 1.7 0 0 0 19.34 10a1.7 1.7 0 0 0 1.56 1.04H21v2.58h-.1A1.7 1.7 0 0 0 19.4 15Z"/></>,
+  settings: <><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.82 1.82-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.04 1.56V20h-2.58v-.08a1.7 1.7 0 0 0-1.04-1.56 1.7 1.7 0 0 0-1.88.34l-.06.06-1.82-1.82.06-.06A1.7 1.7 0 0 0 7.98 15a1.7 1.7 0 0 0-1.56-1.04H6v-2.58h.42A1.7 1.7 0 0 0 7.98 10a1.7 1.7 0 0 0-.34-1.88l-.06-.06 1.82-1.82.06.06A1.7 1.7 0 0 0 11.34 6a1.7 1.7 0 0 0 1.04-1.56V4h2.58v.44A1.7 1.7 0 0 0 16 6a1.7 1.7 0 0 0 1.88-.34l.06-.06 1.82 1.82-.06.06A1.7 1.7 0 0 0 19.34 10a1.7 1.7 0 0 0 1.56 1.04H21v2.58h-.1A1.7 1.7 0 0 0 19.4 15Z"/></>,
 }
 
 function Icon({ name }) {
@@ -66,46 +66,60 @@ const workSubTabs = [
   { id: 'invoices', label: 'Invoices' },
 ]
 
-function SubHubBar({ items, active, onSelect }) {
+function SubHubPopup({ items, active, onSelect, onClose }) {
   return (
-    <div
-      role="tablist"
-      style={{
-        display: 'flex',
-        gap: '8px',
-        padding: '12px 16px 4px',
-        overflowX: 'auto',
-        WebkitOverflowScrolling: 'touch',
-        flexShrink: 0,
-      }}
-    >
-      {items.map((item) => {
-        const isActive = active === item.id
-        return (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={isActive}
-            onClick={() => onSelect(item.id)}
-            style={{
-              padding: '7px 14px',
-              borderRadius: '999px',
-              border: `1px solid ${isActive ? 'rgba(201, 122, 64, 0.5)' : 'var(--line, rgba(232, 224, 210, 0.14))'}`,
-              background: isActive ? 'rgba(201, 122, 64, 0.16)' : 'var(--panel, #1e1915)',
-              color: isActive ? 'var(--accent-warm, #c97a40)' : 'var(--text, #ede6d8)',
-              fontSize: '12px',
-              fontWeight: isActive ? 700 : 500,
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-              transition: 'background 0.15s ease, border-color 0.15s ease',
-            }}
-          >
-            {item.label}
-          </button>
-        )
-      })}
-    </div>
+    <>
+      <div
+        onClick={onClose}
+        style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,0.28)' }}
+      />
+      <div
+        role="menu"
+        style={{
+          position: 'fixed',
+          bottom: '76px',
+          left: '16px',
+          zIndex: 100,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '4px',
+          minWidth: '170px',
+          padding: '8px',
+          borderRadius: '16px',
+          background: 'var(--panel, #1e1915)',
+          border: '1px solid var(--line, rgba(232,224,210,0.14))',
+          boxShadow: '0 12px 32px rgba(0,0,0,0.45)',
+        }}
+      >
+        {items.map((item) => {
+          const isActive = active === item.id
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onSelect(item.id)
+                onClose()
+              }}
+              style={{
+                padding: '10px 14px',
+                borderRadius: '10px',
+                border: 'none',
+                background: isActive ? 'rgba(201,122,64,0.18)' : 'transparent',
+                color: isActive ? 'var(--accent-warm, #c97a40)' : 'var(--text, #ede6d8)',
+                fontSize: '14px',
+                fontWeight: isActive ? 700 : 500,
+                textAlign: 'left',
+                cursor: 'pointer',
+              }}
+            >
+              {item.label}
+            </button>
+          )
+        })}
+      </div>
+    </>
   )
 }
 
@@ -124,7 +138,7 @@ function Invoices() {
       <iframe
         src={invoiceUrl}
         title="Invoice generator"
-        style={{ width: '100%', height: 'calc(100vh - 190px)', minHeight: '680px', border: 0, display: 'block' }}
+        style={{ width: '100%', height: 'calc(100vh - 140px)', minHeight: '680px', border: 0, display: 'block' }}
       />
     </section>
   )
@@ -134,6 +148,17 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('today')
   const [todaySubTab, setTodaySubTab] = useState('overview')
   const [workSubTab, setWorkSubTab] = useState('invoices')
+  const [openMenu, setOpenMenu] = useState(null)
+
+  const handleTabClick = (tabId) => {
+    if (tabId === 'today' || tabId === 'work') {
+      setOpenMenu((prev) => (prev === tabId ? null : tabId))
+      return
+    }
+    setOpenMenu(null)
+    setActiveTab(tabId)
+  }
+
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [session, setSession] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
@@ -531,7 +556,7 @@ export default function App() {
             <button
               key={tab.id}
               className={activeTab === tab.id ? 'nav-item active' : 'nav-item'}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => handleTabClick(tab.id)}
             >
               <Icon name={tab.id} /><span>{tab.label}</span>
             </button>
@@ -548,11 +573,6 @@ export default function App() {
         <ErrorBoundary key={`${activeTab}-${todaySubTab}-${workSubTab}`}>
           {activeTab === 'today' && (
             <>
-              <SubHubBar
-                items={todaySubTabs}
-                active={todaySubTab}
-                onSelect={setTodaySubTab}
-              />
               {todaySubTab === 'overview' && <Today tasks={tasks} addTask={addTask} updateTask={updateTask} />}
               {todaySubTab === 'tasks' && <Tasks tasks={tasks} addTask={addTask} updateTask={updateTask} deleteTask={deleteTask} />}
               {todaySubTab === 'notes' && <Notes notes={notes} addNote={addNote} deleteNote={deleteNote} />}
@@ -561,11 +581,6 @@ export default function App() {
           )}
           {activeTab === 'work' && (
             <>
-              <SubHubBar
-                items={workSubTabs}
-                active={workSubTab}
-                onSelect={setWorkSubTab}
-              />
               {workSubTab === 'invoices' && <Invoices />}
             </>
           )}
@@ -589,12 +604,36 @@ export default function App() {
         </ErrorBoundary>
       </main>
 
+      {openMenu === 'today' && (
+        <SubHubPopup
+          items={todaySubTabs}
+          active={todaySubTab}
+          onSelect={(id) => {
+            setActiveTab('today')
+            setTodaySubTab(id)
+          }}
+          onClose={() => setOpenMenu(null)}
+        />
+      )}
+
+      {openMenu === 'work' && (
+        <SubHubPopup
+          items={workSubTabs}
+          active={workSubTab}
+          onSelect={(id) => {
+            setActiveTab('work')
+            setWorkSubTab(id)
+          }}
+          onClose={() => setOpenMenu(null)}
+        />
+      )}
+
       <nav className="bottom-nav" aria-label="Mobile navigation">
         {mainTabs.map(tab => (
           <button
             key={tab.id}
             className={activeTab === tab.id ? 'active' : ''}
-            onClick={() => setActiveTab(tab.id)}
+            onClick={() => handleTabClick(tab.id)}
           >
             <Icon name={tab.id} /><span>{tab.mobileLabel}</span>
           </button>
