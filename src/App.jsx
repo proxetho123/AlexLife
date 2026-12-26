@@ -611,7 +611,13 @@ export default function App() {
         </nav>
         <div className="sidebar-footer">
           <div className="avatar">CN</div>
-          <div><strong>Calvin</strong><small>Personal space</small></div>
+          <div>
+           <strong>Calvin</strong>
+           <small>Personal space</small>
+           <small style={{ display: 'block', fontSize: '10px', opacity: 0.65, marginTop: '2px' }}>
+              {__APP_VERSION__}
+            </small>
+          </div>
         </div>
       </aside>
 
