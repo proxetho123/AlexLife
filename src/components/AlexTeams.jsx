@@ -1185,15 +1185,6 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                                 </option>
                                             ))}
                                         </select>
-                                        <label style={styles.toggleLabel}>
-                                            <input
-                                                type="checkbox"
-                                                checked={autoRelay}
-                                                onChange={(e) => setAutoRelay(e.target.checked)}
-                                                style={{ accentColor: '#c97a40', cursor: 'pointer' }}
-                                            />
-                                            <span>Auto-Relay: <strong>{autoRelay ? `ON (${maxRelayHops})` : 'OFF'}</strong></span>
-                                        </label>
 
                                         <label style={styles.toggleLabel}>
                                             <input
