@@ -14,10 +14,10 @@ function getBearerToken(req) {
 
 const MODEL_CHAIN = [
   {
-    id: 'gemini-3.5-flash-lite',
-    label: 'Gemini 3.5 Flash-Lite',
-    provider: 'gemini',
-    model: 'gemini-3.5-flash-lite',
+    id: 'gemini-helium',
+    label: 'Gemini Helium',
+    model: 'gemini-helium',
+
     envKey: 'GEMINI_API_KEY',
   },
   {
