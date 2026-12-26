@@ -123,6 +123,9 @@
 }
 
 .main-content {
+  grid-column: 2;
+  min-width: 0;
+  min-height: 100svh;
   display: flex;
   flex-direction: column;
 }
@@ -728,6 +731,8 @@ select {
     display: none;
   }
   .main-content {
+    grid-column: auto;
+    min-height: calc(100svh - 68px);
     padding-bottom: 78px;
   }
   .page {
@@ -974,6 +979,7 @@ select {
     transition: none;
   }
 }
+
 .model-pill {
   border: 1px solid var(--line, rgba(232, 224, 210, 0.14));
   color: var(--muted, #8c8070);
