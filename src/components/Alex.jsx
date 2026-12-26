@@ -128,7 +128,7 @@ function FormattedMessage({ content }) {
   );
 }
 
-export default function Alex() {
+export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
   const [chats, setChats] = useState(loadLocalChats);
   const [activeChatId, setActiveChatId] = useState(() => loadLocalChats()[0].id);
   const [userId, setUserId] = useState(null);
@@ -413,6 +413,17 @@ export default function Alex() {
         >
           <div style={styles.headerTop}>
             <div style={styles.titleRow}>
+              {!sidebarOpen && (
+                <button
+                  type="button"
+                  onClick={onOpenSidebar}
+                  title="Show AlexLife menu"
+                  aria-label="Show AlexLife menu"
+                  style={styles.historyToggleBtn}
+                >
+                  ☰
+                </button>
+              )}
               <h2 style={styles.title}>Alex</h2>
               <span style={styles.activeBadge}>{activeModel}</span>
             </div>

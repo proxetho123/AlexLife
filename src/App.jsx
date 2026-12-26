@@ -374,30 +374,6 @@ export default function App() {
       </aside>
 
             <main className="main-content" style={{ position: 'relative' }}>
-        {!sidebarOpen && (
-          <button
-            type="button"
-            onClick={() => setSidebarOpen(true)}
-            title="Show AlexLife menu"
-            aria-label="Show AlexLife menu"
-            style={{
-              position: 'fixed',
-              top: '18px',
-              left: '16px',
-              zIndex: 50,
-              padding: '6px 10px',
-              borderRadius: '10px',
-              border: '1px solid rgba(232, 224, 210, 0.16)',
-              background: '#1e1915',
-              color: '#ede6d8',
-              cursor: 'pointer',
-              fontSize: '13px',
-            }}
-          >
-            ☰
-          </button>
-        )}
-
         {syncError && <div className="sync-error">{syncError}</div>}
         <ErrorBoundary key={activeTab}>
           {activeTab === 'today' && <Today tasks={tasks} addTask={addTask} updateTask={updateTask} />}
@@ -405,7 +381,12 @@ export default function App() {
           {activeTab === 'notes' && <Notes notes={notes} addNote={addNote} deleteNote={deleteNote} />}
           {activeTab === 'trackers' && <Trackers trackers={trackers} addTracker={addTracker} updateTracker={updateTracker} deleteTracker={deleteTracker} />}
           {activeTab === 'invoices' && <Invoices />}
-          {activeTab === 'alex' && <Alex />}
+          {activeTab === 'alex' && (
+            <Alex
+              sidebarOpen={sidebarOpen}
+              onOpenSidebar={() => setSidebarOpen(true)}
+            />
+          )}
         </ErrorBoundary>
       </main>
 
