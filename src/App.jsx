@@ -81,6 +81,7 @@ function Invoices() {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('today')
+  const [sidebarOpen, setSidebarOpen] = useState(true)
   const [session, setSession] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [tasks, setTasks] = useLocalStorage('alexlife.tasks', [])
@@ -338,9 +339,25 @@ export default function App() {
   if (!session) return <Login />
 
   return (
-    <div className="app-shell">
+
+       <div className={sidebarOpen ? 'app-shell' : 'app-shell sidebar-hidden'}>
       <aside className="sidebar">
-        <div className="brand"><span className="brand-mark">A</span><span>AlexLife</span></div>
+        <div className="brand" style={{ justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <span className="brand-mark">A</span>
+            <span>AlexLife</span>
+          </div>
+          <button
+            type="button"
+            className="logout-button"
+            onClick={() => setSidebarOpen(false)}
+            title="Hide sidebar"
+            aria-label="Hide sidebar"
+            style={{ fontSize: '15px' }}
+          >
+            ◧
+          </button>
+        </div>
         <nav aria-label="Primary navigation">
           {tabs.map(tab => (
             <button key={tab.id} className={activeTab === tab.id ? 'nav-item active' : 'nav-item'} onClick={() => setActiveTab(tab.id)}>
@@ -356,7 +373,31 @@ export default function App() {
         </div>
       </aside>
 
-      <main className="main-content">
+            <main className="main-content" style={{ position: 'relative' }}>
+        {!sidebarOpen && (
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(true)}
+            title="Show AlexLife menu"
+            aria-label="Show AlexLife menu"
+            style={{
+              position: 'fixed',
+              top: '18px',
+              left: '16px',
+              zIndex: 50,
+              padding: '6px 10px',
+              borderRadius: '10px',
+              border: '1px solid rgba(232, 224, 210, 0.16)',
+              background: '#1e1915',
+              color: '#ede6d8',
+              cursor: 'pointer',
+              fontSize: '13px',
+            }}
+          >
+            ☰
+          </button>
+        )}
+
         {syncError && <div className="sync-error">{syncError}</div>}
         <ErrorBoundary key={activeTab}>
           {activeTab === 'today' && <Today tasks={tasks} addTask={addTask} updateTask={updateTask} />}

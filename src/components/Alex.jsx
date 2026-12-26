@@ -137,7 +137,7 @@ export default function Alex() {
   const [models, setModels] = useState([]);
   const [activeModel, setActiveModel] = useState('Auto Fallback');
   const [isMobile, setIsMobile] = useState(() => window.innerWidth <= 760);
-  const [showHistory, setShowHistory] = useState(false);
+  const [showHistory, setShowHistory] = useState(() => window.innerWidth > 760);
   const bottomRef = useRef(null);
 
   const activeChat = chats.find((c) => c.id === activeChatId) ?? chats[0];
@@ -416,15 +416,15 @@ export default function Alex() {
               <h2 style={styles.title}>Alex</h2>
               <span style={styles.activeBadge}>{activeModel}</span>
             </div>
-            {isMobile && (
-              <button
-                type="button"
-                onClick={() => setShowHistory((s) => !s)}
-                style={styles.historyToggleBtn}
-              >
-                {showHistory ? 'Close' : 'History'}
-              </button>
-            )}
+            
+            <button
+            type="button"
+            onClick={() => setShowHistory((s) => !s)}
+            style={styles.historyToggleBtn}
+          >
+            {showHistory ? 'Hide History' : 'History'}
+          </button>
+
           </div>
           <div style={styles.pillsRow}>
             {models.map((m) => (
@@ -498,7 +498,7 @@ export default function Alex() {
       )}
 
       {/* History Sidebar */}
-      {(!isMobile || showHistory) && (
+      {showHistory && (
         <aside
           style={{
             ...styles.historyPanel,
