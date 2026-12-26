@@ -796,11 +796,15 @@ select {
     font-size: 26px;
   }
 }
+
 @media (min-width: 761px) {
   .app-shell.sidebar-hidden {
     grid-template-columns: 1fr !important;
   }
   .app-shell.sidebar-hidden .sidebar {
     display: none;
+  }
+  .app-shell.sidebar-hidden .main-content {
+    grid-column: 1;
   }
 }
