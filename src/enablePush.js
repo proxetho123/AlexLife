@@ -16,25 +16,34 @@ export async function enablePushNotifications() {
     throw new Error('Push notifications are not supported on this device/browser.');
   }
 
-  const permission = await Notification.requestPermission();
-  if (permission !== 'granted') {
-    throw new Error('Notification permission denied.');
+  // Only prompt if not already granted
+  if (Notification.permission !== 'granted') {
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') {
+      throw new Error('Notification permission denied.');
+    }
   }
 
-  const registration = await navigator.serviceWorker.register('/sw.js');
+  // Reuse existing SW registration instead of re-registering every time
+  let registration = await navigator.serviceWorker.getRegistration('/sw.js');
+  if (!registration) {
+    registration = await navigator.serviceWorker.register('/sw.js');
+  }
   await navigator.serviceWorker.ready;
 
-  const publicVapidKey = import.meta.env.VITE_VAPID_PUBLIC_KEY;
-  if (!publicVapidKey) {
-    throw new Error('Missing VITE_VAPID_PUBLIC_KEY in environment variables.');
+  // Reuse existing subscription if available (much faster)
+  let subscription = await registration.pushManager.getSubscription();
+  if (!subscription) {
+    const publicVapidKey = import.meta.env.VITE_VAPID_PUBLIC_KEY;
+    if (!publicVapidKey) {
+      throw new Error('Missing VITE_VAPID_PUBLIC_KEY in environment variables.');
+    }
+    subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(publicVapidKey),
+    });
   }
 
-  const subscription = await registration.pushManager.subscribe({
-    userVisibleOnly: true,
-    applicationServerKey: urlBase64ToUint8Array(publicVapidKey),
-  });
-
-  // Auto-save this device's subscription to Supabase
   let { data: { session }, error: sessionError } =
     await supabase.auth.getSession();
 

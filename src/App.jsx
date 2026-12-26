@@ -107,7 +107,6 @@ export default function App() {
   }
 
   const handleEnablePush = async () => {
-    if (isUpdatingPush) return
     if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
       showPushToast('Allow notifications in browser/iPhone Settings.')
       return
@@ -117,9 +116,26 @@ export default function App() {
       typeof Notification !== 'undefined' &&
       Notification.permission === 'granted'
 
+    // If already permitted, flip UI immediately and let the save happen in the background
+    if (permissionGranted) {
+      setPushEnabled(true)
+      enablePushNotifications()
+        .then((subscription) => {
+          setPushSubscription(subscription)
+          setPushPermission('granted')
+          showPushToast('Check-ins enabled!')
+        })
+        .catch((err) => {
+          setPushEnabled(false)
+          showPushToast(err.message)
+        })
+      return
+    }
+
+    // First-time permission prompt: keep busy state until user answers the browser popup
+    if (isUpdatingPush) return
     setIsUpdatingPush(true)
-    if (permissionGranted) setPushEnabled(true)
-    else showPushToast("Click 'Allow' on the prompt to enable Alex check-ins")
+    showPushToast("Click 'Allow' on the prompt to enable Alex check-ins")
     try {
       const subscription = await enablePushNotifications()
       setPushSubscription(subscription)
@@ -200,30 +216,23 @@ export default function App() {
   }
 
   const handleMutePush = async () => {
-    if (isUpdatingPush) return
-    setIsUpdatingPush(true)
+    // Flip UI instantly—never leave the button locked
+    const subToUnsubscribe = pushSubscription
     setPushEnabled(false)
     setPushSubscription(null)
+    showPushToast('Check-ins muted')
 
     try {
-      let subscription = pushSubscription
+      let subscription = subToUnsubscribe
       if (!subscription && 'serviceWorker' in navigator) {
         const registration = await navigator.serviceWorker.ready
         subscription = await registration.pushManager.getSubscription()
       }
       if (subscription) {
-        const unsubscribed = await subscription.unsubscribe()
-        if (!unsubscribed) throw new Error('Could not mute check-ins.')
+        await subscription.unsubscribe()
       }
-      setPushEnabled(false)
-      setPushSubscription(null)
-      showPushToast('Check-ins muted')
     } catch (err) {
-      setPushEnabled(false)
-      setPushSubscription(null)
-      showPushToast(err.message || 'Could not mute check-ins.')
-    } finally {
-      setIsUpdatingPush(false)
+      console.warn('Unsubscribe cleanup failed:', err)
     }
   }
 
