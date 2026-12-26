@@ -125,6 +125,11 @@ You are currently powered by ${m.label} (${m.model}). If asked what model you ar
                 parts: [{ text: systemPrompt }],
               },
               contents,
+              generationConfig: {
+                thinkingConfig: {
+                  thinkingBudget: 0,
+                },
+              },
             }),
           }
         );
