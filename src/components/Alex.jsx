@@ -1114,22 +1114,33 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
           <div style={styles.historyLabel}>History</div>
 
           <div style={styles.historyList}>
-            {chats.map((chat) => {
+            {(chats || []).map((chat) => {
               const isActive = chat.id === activeChat?.id;
               return (
                 <div
                   key={chat.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => handleSelectChat(chat.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleSelectChat(chat.id);
+                    }
+                  }}
                   style={{
                     ...styles.historyItem,
                     ...(isActive ? styles.historyItemActive : {}),
                   }}
                   title={chat.title}
                 >
-                  <span style={styles.historyTitle}>{chat.title}</span>
+                  <span style={styles.historyTitle}>{chat.title || 'Untitled'}</span>
                   <button
                     type="button"
-                    onClick={(e) => handleDeleteChat(e, chat.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDeleteChat(e, chat.id);
+                    }}
                     style={styles.deleteBtn}
                     aria-label="Delete chat"
                     title="Delete chat"
