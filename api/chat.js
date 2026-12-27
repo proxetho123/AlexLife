@@ -206,49 +206,7 @@ function filterSearchResults(results, query = '') {
     });
 }
 
-async function searchSerperShopping(query) {
-  const apiKey = process.env.SERPER_API_KEY;
-  if (!apiKey) return [];
 
-  const isShopping = /\b(buy|price|cost|shopee|lazada|sg|shop|deal|cheap)\b/i.test(query);
-  const endpoint = isShopping
-    ? 'https://google.serper.dev/shopping'
-    : 'https://google.serper.dev/search';
-
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-API-KEY': apiKey,
-    },
-    body: JSON.stringify({
-      q: query,
-      gl: 'sg',
-      hl: 'en',
-      num: 5,
-    }),
-  });
-  if (!res.ok) return [];
-  const data = await res.json();
-
-  if (isShopping && Array.isArray(data.shopping)) {
-    return data.shopping
-      .filter((r) => r?.link)
-      .map((r) => ({
-        title: `${r.title}${r.price ? ` — ${r.price}` : ''}${r.source ? ` (${r.source})` : ''}`,
-        url: r.link,
-        snippet: `${r.title} | Price: ${r.price || 'N/A'} | Seller: ${r.source || 'Unknown'} | Rating: ${r.rating || 'N/A'}`.slice(0, 1000),
-      }));
-  }
-
-  return (data.organic || [])
-    .filter((r) => r?.link)
-    .map((r) => ({
-      title: r.title || r.link,
-      url: r.link,
-      snippet: (r.snippet || '').slice(0, 1000),
-    }));
-}
 
 async function searchBrave(query) {
   const apiKey = process.env.BRAVE_API_KEY;
@@ -353,18 +311,19 @@ async function searchFirecrawl(query) {
 
 const SEARCH_CHAINS = {
   shopping: [
-    { name: 'serper-shopping', fn: searchSerperShopping },
+    { name: 'brave', fn: searchBrave },
     { name: 'tavily', fn: searchTavily },
     { name: 'exa', fn: searchExa },
     { name: 'firecrawl', fn: searchFirecrawl },
   ],
   general: [
+    { name: 'brave', fn: searchBrave },
     { name: 'tavily', fn: searchTavily },
     { name: 'exa', fn: searchExa },
-    { name: 'brave', fn: searchBrave },
     { name: 'firecrawl', fn: searchFirecrawl },
   ],
 };
+
 
 async function runSingleQuery(query, chain) {
   for (const provider of chain) {
