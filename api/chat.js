@@ -115,11 +115,49 @@ function buildSearchQuery(chatMessages) {
   const latest = userMessages[userMessages.length - 1];
   const prev = userMessages.length > 1 ? userMessages[userMessages.length - 2] : '';
 
-  // Combine short follow-ups (e.g. "in shopee", "with link") with the previous user topic
-  if (latest.split(/\s+/).length <= 5 && prev) {
-    return `${prev} ${latest}`.replace(/\s+/g, ' ').trim();
+  const raw = latest.split(/\s+/).length <= 5 && prev ? `${prev} ${latest}` : latest;
+  const cleaned = raw
+    .replace(/\b(marginops|botanispec|shopeeseo|bom|with link(s)?|and price(s)?|can you give me( the)?)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (/\b(shopee|shoppee|lazada|buy|price)\b/i.test(cleaned) && !/shopee\.sg/i.test(cleaned)) {
+    return `${cleaned} site:shopee.sg`.trim();
   }
-  return latest;
+  return cleaned;
+}
+
+const BLOCKED_HOSTS = ['marginops.com', 'linkedin.com', 'sec.gov', 'facebook.com', 'instagram.com'];
+
+function isAllowedSourceUrl(url) {
+  if (!url || !/^https?:\/\//i.test(url)) return false;
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, '').toLowerCase();
+    return !BLOCKED_HOSTS.some((blocked) => host === blocked || host.endsWith(`.${blocked}`));
+  } catch {
+    return false;
+  }
+}
+
+function filterSearchResults(results, query = '') {
+  const cleaned = (results || [])
+    .filter((r) => isAllowedSourceUrl(r?.url))
+    .map((r) => ({
+      title: (r.title || r.url).trim(),
+      url: r.url.trim(),
+      snippet: (r.snippet || '').slice(0, 500),
+    }));
+
+  if (/\b(shopee|shoppee|lazada|sg|singapore)\b/i.test(query)) {
+    const shoppingFirst = cleaned.filter((r) =>
+      /shopee\.sg|lazada\.sg|carousell\.sg|terrarium|moss|lava|substrate|planter|nursery/i.test(
+        `${r.url} ${r.title} ${r.snippet}`
+      )
+    );
+    if (shoppingFirst.length > 0) return shoppingFirst;
+  }
+
+  return cleaned;
 }
 
 async function searchTavily(query) {
@@ -139,10 +177,10 @@ async function searchTavily(query) {
   if (!res.ok) return [];
   const data = await res.json();
   return (data.results || [])
-    .filter((r) => r?.url && /^https?:\/\//i.test(r.url))
+    .filter((r) => r?.url)
     .map((r) => ({
-      title: (r.title || r.url).trim(),
-      url: r.url.trim(),
+      title: r.title || r.url,
+      url: r.url,
       snippet: (r.content || '').slice(0, 500),
     }));
 }
@@ -166,10 +204,10 @@ async function searchExa(query) {
   if (!res.ok) return [];
   const data = await res.json();
   return (data.results || [])
-    .filter((r) => r?.url && /^https?:\/\//i.test(r.url))
+    .filter((r) => r?.url)
     .map((r) => ({
-      title: (r.title || r.url).trim(),
-      url: r.url.trim(),
+      title: r.title || r.url,
+      url: r.url,
       snippet: (r.text || r.highlights?.join(' ') || '').slice(0, 500),
     }));
 }
@@ -192,10 +230,10 @@ async function searchFirecrawl(query) {
   if (!res.ok) return [];
   const data = await res.json();
   return (data.data || [])
-    .filter((r) => r?.url && /^https?:\/\//i.test(r.url))
+    .filter((r) => r?.url)
     .map((r) => ({
-      title: (r.title || r.url).trim(),
-      url: r.url.trim(),
+      title: r.title || r.url,
+      url: r.url,
       snippet: (r.description || r.markdown || '').slice(0, 500),
     }));
 }
@@ -211,7 +249,8 @@ async function searchWeb(query) {
 
   for (const provider of SEARCH_CHAIN) {
     try {
-      const results = await provider.fn(query);
+      const rawResults = await provider.fn(query);
+      const results = filterSearchResults(rawResults, query);
       if (results.length > 0) {
         return { sources: results, searchProvider: provider.name };
       }
