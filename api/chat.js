@@ -309,6 +309,14 @@ export default async function handler(req, res) {
     sources = searchResult.sources;
     searchProvider = searchResult.searchProvider;
 
+    const globalToolRule =
+      sources.length > 0
+        ? '\n\nLive web search results are provided below. You DO have access to these sources—use them to answer with real prices and clickable markdown links [Title](URL). Do NOT say you cannot browse the live web or provide links. Even at Creativity 0 (strict facts), treat these search results as verified facts. Do NOT write [1], [2] bracket citations.\n\n' +
+        sources
+          .map((s) => `[${s.title}](${s.url})\n${s.snippet || ''}`)
+          .join('\n\n')
+        : '\n\nNo live web search results were fetched for this turn. If the user asks for live prices or external purchase links, state briefly that no live search results were returned for this message.';
+
     if (sources.length > 0) {
       searchContext =
         'Live web search results are provided below. You DO have access to these sources—use them to answer with real prices and clickable markdown links [Title](URL). Do NOT say you cannot browse the live web or provide links. Even at Creativity 0 (strict facts), treat these search results as verified facts. Do NOT write [1], [2] bracket citations.\n\n' +
