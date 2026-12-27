@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Component, useEffect, useRef, useState } from 'react'
 import './App.css'
 import { supabase } from './supabaseClient'
 import { enablePushNotifications } from './enablePush.js'
@@ -7,25 +7,20 @@ import { Today } from './components/Today'
 import { Tasks } from './components/Tasks'
 import { Notes } from './components/Notes'
 import { Trackers } from './components/Trackers'
+import Alex from './components/Alex'
+import AlexTeams from './components/AlexTeams'
+import Settings from './components/Settings'
 import { useLocalStorage } from './hooks/useLocalStorage'
-
-const loadAlex = () => import('./components/Alex')
-const loadAlexTeams = () => import('./components/AlexTeams')
-const loadSettings = () => import('./components/Settings')
-
-const Alex = lazy(loadAlex)
-const AlexTeams = lazy(loadAlexTeams)
-const Settings = lazy(loadSettings)
 
 function createTemporaryId(type) {
   return `temp-${type}-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`}`
 }
 
 const icons = {
-  today: <><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M8 2v4M16 2v4M3 9h18"/></>,
-  work: <><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M2 13h20"/></>,
-  alex: <><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></>,
-  settings: <><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.82 1.82-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.04 1.56V20h-2.58v-.08a1.7 1.7 0 0 0-1.04-1.56 1.7 1.7 0 0 0-1.88.34l-.06.06-1.82-1.82.06-.06A1.7 1.7 0 0 0 7.98 15a1.7 1.7 0 0 0-1.56-1.04H6v-2.58h.42A1.7 1.7 0 0 0 7.98 10a1.7 1.7 0 0 0-.34-1.88l-.06-.06 1.82-1.82.06.06A1.7 1.7 0 0 0 11.34 6a1.7 1.7 0 0 0 1.04-1.56V4h2.58v.44A1.7 1.7 0 0 0 16 6a1.7 1.7 0 0 0 1.88-.34l.06-.06 1.82 1.82-.06.06A1.7 1.7 0 0 0 19.34 10a1.7 1.7 0 0 0 1.56 1.04H21v2.58h-.1A1.7 1.7 0 0 0 19.4 15Z"/></>,
+  today: <><rect x="3" y="4" width="18" height="17" rx="3" /><path d="M8 2v4M16 2v4M3 9h18" /></>,
+  work: <><rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M2 13h20" /></>,
+  alex: <><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></>,
+  settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.82 1.82-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.04 1.56V20h-2.58v-.08a1.7 1.7 0 0 0-1.04-1.56 1.7 1.7 0 0 0-1.88.34l-.06.06-1.82-1.82.06-.06A1.7 1.7 0 0 0 7.98 15a1.7 1.7 0 0 0-1.56-1.04H6v-2.58h.42A1.7 1.7 0 0 0 7.98 10a1.7 1.7 0 0 0-.34-1.88l-.06-.06 1.82-1.82.06.06A1.7 1.7 0 0 0 11.34 6a1.7 1.7 0 0 0 1.04-1.56V4h2.58v.44A1.7 1.7 0 0 0 16 6a1.7 1.7 0 0 0 1.88-.34l.06-.06 1.82 1.82-.06.06A1.7 1.7 0 0 0 19.34 10a1.7 1.7 0 0 0 1.56 1.04H21v2.58h-.1A1.7 1.7 0 0 0 19.4 15Z" /></>,
 }
 
 function Icon({ name }) {
@@ -77,7 +72,7 @@ const alexSubTabs = [
   { id: 'teams', label: 'Alex Teams' },
 ]
 
-function SubHubPopup({ isOpen, menuKey, items, active, onSelect, onClose, onItemPrefetch }) {
+function SubHubPopup({ isOpen, menuKey, items, active, onSelect, onClose }) {
   return (
     <>
       <div
@@ -110,8 +105,6 @@ function SubHubPopup({ isOpen, menuKey, items, active, onSelect, onClose, onItem
               className="subhub-item"
               type="button"
               role="menuitem"
-              onPointerEnter={() => onItemPrefetch?.(item.id)}
-              onFocus={() => onItemPrefetch?.(item.id)}
               onClick={() => {
                 onSelect(item.id)
                 onClose()
@@ -166,13 +159,6 @@ export default function App() {
   const [openMenu, setOpenMenu] = useState(null)
 
   const handleTabClick = (tabId) => {
-    if (tabId === 'alex') {
-      loadAlexTeams()
-      loadAlex()
-    }
-    if (tabId === 'settings') {
-      loadSettings()
-    }
     if (tabId === 'today' || tabId === 'work' || tabId === 'alex') {
       setOpenMenu((prev) => (prev === tabId ? null : tabId))
       return
@@ -196,15 +182,6 @@ export default function App() {
   const [pushPermission, setPushPermission] = useState(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'default'
   )
-
-  useEffect(() => {
-    if (!session) return
-    const timer = window.setTimeout(() => {
-      loadAlexTeams()
-      loadAlex()
-    }, 350)
-    return () => window.clearTimeout(timer)
-  }, [session])
 
   const showPushToast = (message) => {
     setPushToast(message)
@@ -293,7 +270,7 @@ export default function App() {
     try {
       const registration = await navigator.serviceWorker.ready
       await registration.showNotification('Test Ping', {
-        body: "Nice, it works! I’ll send a gentle nudge here when it’s time to check in.",
+        body: "Nice, it works! I'll send a gentle nudge here when it's time to check in.",
         icon: '/icons.jpg',
         badge: '/icons.jpg',
         data: { url: '/' },
@@ -587,22 +564,6 @@ export default function App() {
             <button
               key={tab.id}
               className={activeTab === tab.id ? 'nav-item active' : 'nav-item'}
-              onPointerEnter={() => {
-                if (tab.id === 'alex') {
-                  loadAlexTeams()
-                  loadAlex()
-                } else if (tab.id === 'settings') {
-                  loadSettings()
-                }
-              }}
-              onFocus={() => {
-                if (tab.id === 'alex') {
-                  loadAlexTeams()
-                  loadAlex()
-                } else if (tab.id === 'settings') {
-                  loadSettings()
-                }
-              }}
               onClick={() => handleTabClick(tab.id)}
             >
               <Icon name={tab.id} /><span>{tab.label}</span>
@@ -612,9 +573,9 @@ export default function App() {
         <div className="sidebar-footer">
           <div className="avatar">CN</div>
           <div>
-           <strong>Calvin</strong>
-           <small>Personal space</small>
-           <small style={{ display: 'block', fontSize: '10px', opacity: 0.65, marginTop: '2px' }}>
+            <strong>Calvin</strong>
+            <small>Personal space</small>
+            <small style={{ display: 'block', fontSize: '10px', opacity: 0.65, marginTop: '2px' }}>
               {__APP_VERSION__}
             </small>
           </div>
@@ -623,39 +584,37 @@ export default function App() {
 
       <main className="main-content" style={{ position: 'relative' }}>
         {syncError && <div className="sync-error">{syncError}</div>}
-        <Suspense fallback={null}>
-          <ErrorBoundary key={`${activeTab}-${todaySubTab}-${workSubTab}-${alexSubTab}`}>
-            {activeTab === 'today' && (
-              <>
-                {todaySubTab === 'overview' && <Today tasks={tasks} addTask={addTask} updateTask={updateTask} />}
-                {todaySubTab === 'tasks' && <Tasks tasks={tasks} addTask={addTask} updateTask={updateTask} deleteTask={deleteTask} />}
-                {todaySubTab === 'notes' && <Notes notes={notes} addNote={addNote} deleteNote={deleteNote} />}
-                {todaySubTab === 'trackers' && <Trackers trackers={trackers} addTracker={addTracker} updateTracker={updateTracker} deleteTracker={deleteTracker} />}
-              </>
-            )}
-            {activeTab === 'work' && (
-              <>
-                {workSubTab === 'invoices' && <Invoices />}
-              </>
-            )}
-            {activeTab === 'alex' && (
-              alexSubTab === 'daily'
-                ? <Alex sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
-                : <AlexTeams sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
-            )}
-            {activeTab === 'settings' && (
-              <Settings
-                pushEnabled={pushEnabled}
-                pushPermission={pushPermission}
-                isUpdatingPush={isUpdatingPush}
-                onEnablePush={handleEnablePush}
-                onSendTestPing={handleTestPing}
-                onMutePush={handleMutePush}
-                onSignOut={() => supabase.auth.signOut()}
-              />
-            )}
-          </ErrorBoundary>
-        </Suspense>
+        <ErrorBoundary key={`${activeTab}-${todaySubTab}-${workSubTab}-${alexSubTab}`}>
+          {activeTab === 'today' && (
+            <>
+              {todaySubTab === 'overview' && <Today tasks={tasks} addTask={addTask} updateTask={updateTask} />}
+              {todaySubTab === 'tasks' && <Tasks tasks={tasks} addTask={addTask} updateTask={updateTask} deleteTask={deleteTask} />}
+              {todaySubTab === 'notes' && <Notes notes={notes} addNote={addNote} deleteNote={deleteNote} />}
+              {todaySubTab === 'trackers' && <Trackers trackers={trackers} addTracker={addTracker} updateTracker={updateTracker} deleteTracker={deleteTracker} />}
+            </>
+          )}
+          {activeTab === 'work' && (
+            <>
+              {workSubTab === 'invoices' && <Invoices />}
+            </>
+          )}
+          {activeTab === 'alex' && (
+            alexSubTab === 'daily'
+              ? <Alex sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
+              : <AlexTeams sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
+          )}
+          {activeTab === 'settings' && (
+            <Settings
+              pushEnabled={pushEnabled}
+              pushPermission={pushPermission}
+              isUpdatingPush={isUpdatingPush}
+              onEnablePush={handleEnablePush}
+              onSendTestPing={handleTestPing}
+              onMutePush={handleMutePush}
+              onSignOut={() => supabase.auth.signOut()}
+            />
+          )}
+        </ErrorBoundary>
       </main>
 
       <SubHubPopup
@@ -687,10 +646,6 @@ export default function App() {
         menuKey="alex"
         items={alexSubTabs}
         active={alexSubTab}
-        onItemPrefetch={(id) => {
-          if (id === 'teams') loadAlexTeams()
-          if (id === 'daily') loadAlex()
-        }}
         onSelect={(id) => {
           setActiveTab('alex')
           setAlexSubTab(id)
@@ -703,14 +658,6 @@ export default function App() {
           <button
             key={tab.id}
             className={activeTab === tab.id ? 'active' : ''}
-            onPointerEnter={() => {
-              if (tab.id === 'alex') {
-                loadAlexTeams()
-                loadAlex()
-              } else if (tab.id === 'settings') {
-                loadSettings()
-              }
-            }}
             onClick={() => handleTabClick(tab.id)}
           >
             <Icon name={tab.id} /><span>{tab.mobileLabel}</span>
