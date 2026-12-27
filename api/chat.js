@@ -84,15 +84,19 @@ function sanitizeMessages(rawMessages) {
 function shouldSearch(text) {
   if (!text) return false;
   const q = text.toLowerCase().trim();
-  if (q.length < 12) return false;
 
-  if (/^(yo|hi|hey|hello|sup|bruh|thanks|thank you|ty|ok|okay|gm|gn|how are you|how you doing|what's up|whats up)\b/.test(q)) {
+  if (
+    /^(yo|hi|hey|hello|sup|bruh|thanks|thank you|ty|ok|okay|gm|gn|how are you|how you doing|what's up|whats up)\b/.test(q) ||
+    /\b(introduce yourself|introduce|who are you|what is your role|what(?:'s)? your role|what do you do)\b/.test(q)
+  ) {
     return false;
   }
 
-  return (
-    /(\bhttps?:\/\/|\bsearch\b|\bfind\b|\blook ?up\b|\bwhere to buy\b|\bbest\s+.+|\bdeals?\b|\bshopping\b|\bprice(?:s)?\b|\breview(?:s)?\b|\bnews\b|\blatest\b|\bcurrent\b|\btoday\b|\btomorrow\b|\btonight\b|\bweather\b|\bforecast\b|\b2026\b|\bsources?\b|\burls?\b|\blinks?\b)/.test(q)
-  );
+  if (q.length < 12 && !/(\?|https?:\/\/|\bsearch\b|\bfind\b|\blook ?up\b)/.test(q)) {
+    return false;
+  }
+
+  return /\bhttps?:\/\/|\bsearch\b|\blook ?up\b|\bfind\b|\bsources?\b|\blinks?\b|\burls?\b|\blatest\b|\btoday\b|\b2026\b|\bnews\b|\bprices?\b|\bcosts?\b|\bdeals?\b|\breviews?\b|\bweather\b|\bwhere to buy\b/.test(q);
 }
 
 async function searchTavily(query) {
@@ -297,10 +301,11 @@ export default async function handler(req, res) {
   let searchProvider = null;
   let searchContext = '';
 
+  const latestUserText = lastUserMsg.trim();
   if (forceWebSearch
-    ? shouldSearch(lastUserMsg.trim())
-    : (webSearch !== false && shouldSearch(lastUserMsg.trim()))) {
-    const searchResult = await searchWeb(lastUserMsg.trim());
+    ? shouldSearch(latestUserText)
+    : (webSearch !== false && shouldSearch(latestUserText))) {
+    const searchResult = await searchWeb(latestUserText);
     sources = searchResult.sources;
     searchProvider = searchResult.searchProvider;
 
