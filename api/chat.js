@@ -187,37 +187,21 @@ function sendSseResponse(res, reply, model, sources, searchProvider) {
   res.setHeader('Connection', 'keep-alive');
   res.status(200);
 
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream({
-    async start(controller) {
-      const tokens = reply.match(/\S+\s*/g) || [reply];
-      for (const token of tokens) {
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'delta', text: token })}\n\n`));
-        await new Promise((resolve) => setTimeout(resolve, 18));
-      }
-      controller.enqueue(encoder.encode(`data: ${JSON.stringify({
-        type: 'done',
-        model,
-        sources,
-        searchProvider,
-      })}\n\n`));
-      controller.close();
-    },
-  });
-
-  const reader = stream.getReader();
-  (async () => {
-    try {
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        res.write(Buffer.from(value));
-      }
-      res.end();
-    } catch {
-      res.end();
+  const write = async () => {
+    const tokens = reply.match(/\S+\s*/g) || [reply];
+    for (const token of tokens) {
+      res.write(`data: ${JSON.stringify({ type: 'delta', text: token })}\n\n`);
+      await new Promise((resolve) => setTimeout(resolve, 18));
     }
-  })();
+    res.write(`data: ${JSON.stringify({
+      type: 'done',
+      model,
+      sources,
+      searchProvider,
+    })}\n\n`);
+    res.end();
+  };
+  write().catch(() => res.end());
 }
 
 export default async function handler(req, res) {

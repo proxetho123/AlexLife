@@ -2154,6 +2154,9 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                             ) : (
                                                 <TeamsFormattedMessage content={msg.content} />
                                             )}
+                                            {msg.role === 'assistant' && loading && !msg.content && (
+                                                <div style={styles.thinkingRow} aria-live="polite">Thinking…</div>
+                                            )}
                                             {msg.role !== 'user' && msg.sources?.length > 0 && (
                                                 <details style={{ marginTop: '8px', fontSize: '12px', color: 'var(--muted)' }}>
                                                     <summary style={{ cursor: 'pointer', userSelect: 'none' }}>
@@ -2220,18 +2223,6 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                             </div>
                                         </div>
                                     ))
-                                )}
-                                {loading && (
-                                    <div
-                                        style={{
-                                            ...styles.bubble,
-                                            maxWidth: isMobile ? '92%' : '76%',
-                                            ...styles.aiBubble,
-                                            opacity: 0.7,
-                                        }}
-                                    >
-                                        Thinking…
-                                    </div>
                                 )}
                                 <div ref={bottomRef} />
                             </div>
@@ -2885,6 +2876,17 @@ const styles = {
     bubble: { padding: '11px 14px', borderRadius: '14px', fontSize: '14px', lineHeight: 1.55, wordBreak: 'normal', overflowWrap: 'break-word' },
     userBubble: { alignSelf: 'flex-end', background: '#3a4d39', color: '#f4efe6', border: '1px solid rgba(107, 142, 103, 0.35)' },
     aiBubble: { alignSelf: 'flex-start', background: '#26201b', color: 'var(--text, #ede6d8)', border: '1px solid rgba(232, 224, 210, 0.08)' },
+    thinkingRow: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        width: 'fit-content',
+        marginTop: '6px',
+        padding: '5px 9px',
+        borderRadius: '999px',
+        background: 'rgba(201, 122, 64, 0.12)',
+        color: 'var(--accent-warm, #c97a40)',
+        fontSize: '11px',
+    },
     senderHeader: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px', fontSize: '12px', marginBottom: '5px' },
     senderRole: { color: 'var(--accent-warm, #c97a40)', fontSize: '11px' },
     approvalBar: {

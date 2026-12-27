@@ -520,6 +520,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
       }
 
       const streamingMessage = {
+        id: crypto.randomUUID?.() ?? `stream-${Date.now()}`,
         role: 'assistant',
         content: '',
         model: 'Auto Fallback',
@@ -553,14 +554,37 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
         signal: controller.signal,
       });
 
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        const errChat = {
+          ...pendingChat,
+          updatedAt: Date.now(),
+          messages: [
+            ...updatedMessages,
+            {
+              id: crypto.randomUUID?.() ?? `error-${Date.now()}`,
+              role: 'assistant',
+              content: `Error: ${data.error || `Request failed (${res.status}).`}`,
+              model: 'Unavailable',
+              sources: [],
+              searchProvider: null,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+        };
+        setChats((prev) => prev.map((c) => (c.id === baseChat.id ? errChat : c)));
+        syncChatToSupabase(errChat);
+        return;
+      }
+
       const readSse = createSseReader(
         (delta) => {
           setChats((prev) => prev.map((chat) => {
             if (chat.id !== baseChat.id) return chat;
             const messages = [...chat.messages];
-            const last = messages[messages.length - 1];
-            if (last?.role === 'assistant') {
-              messages[messages.length - 1] = { ...last, content: `${last.content}${delta}` };
+            const index = messages.findIndex((message) => message.id === streamingMessage.id);
+            if (index >= 0) {
+              messages[index] = { ...messages[index], content: `${messages[index].content}${delta}` };
             }
             return { ...chat, messages };
           }));
@@ -570,10 +594,10 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
           setChats((prev) => prev.map((chat) => {
             if (chat.id !== baseChat.id) return chat;
             const messages = [...chat.messages];
-            const last = messages[messages.length - 1];
-            if (last?.role === 'assistant') {
-              messages[messages.length - 1] = {
-                ...last,
+            const index = messages.findIndex((message) => message.id === streamingMessage.id);
+            if (index >= 0) {
+              messages[index] = {
+                ...messages[index],
                 model: done.model || 'Auto Fallback',
                 sources: Array.isArray(done.sources) ? done.sources : [],
                 searchProvider: done.searchProvider || null,
@@ -649,6 +673,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
       };
       setChats((prev) => prev.map((c) => (c.id === baseChat.id ? netErrChat : c)));
     } finally {
+      abortControllerRef.current = null;
       setLoading(false);
     }
   }
@@ -817,6 +842,9 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
               ) : (
                 <FormattedMessage content={msg.content} />
               )}
+              {msg.role === 'assistant' && loading && !msg.content && (
+                <div style={styles.thinkingRow} aria-live="polite">Thinking…</div>
+              )}
               {msg.role === 'assistant' && msg.sources?.length > 0 && (
                 <details style={{ marginTop: '8px', fontSize: '12px', color: 'var(--muted, #a39787)' }}>
                   <summary style={{ cursor: 'pointer', userSelect: 'none' }}>
@@ -893,11 +921,6 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
               </div>
             </div>
           ))}
-          {loading && (
-            <div style={{ ...styles.bubble, ...styles.aiBubble, opacity: 0.7 }}>
-              Thinking…
-            </div>
-          )}
           <div ref={bottomRef} />
         </div>
 
@@ -1137,6 +1160,17 @@ const styles = {
     background: 'var(--panel-2, #26201b)',
     color: 'var(--text, #ede6d8)',
     border: '1px solid rgba(232, 224, 210, 0.07)',
+  },
+  thinkingRow: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    width: 'fit-content',
+    marginTop: '6px',
+    padding: '5px 9px',
+    borderRadius: '999px',
+    background: 'rgba(201, 122, 64, 0.12)',
+    color: 'var(--accent-warm, #c97a40)',
+    fontSize: '11px',
   },
   modelTag: {
     marginTop: '6px',

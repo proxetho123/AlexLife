@@ -1,6 +1,7 @@
 export function createSseReader(onDelta, onDone) {
   return async (response) => {
     if (!response.body) return null;
+    if (!response.ok) return null;
 
     const contentType = response.headers.get('content-type') || '';
     if (!contentType.includes('text/event-stream')) return null;
@@ -11,7 +12,10 @@ export function createSseReader(onDelta, onDone) {
 
     while (true) {
       const { value, done } = await reader.read();
-      if (done) break;
+      if (done) {
+        buffer += '';
+        break;
+      }
       buffer += decoder.decode(value, { stream: true });
 
       let boundary = buffer.indexOf('\n\n');
