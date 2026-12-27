@@ -177,7 +177,6 @@ async function searchFirecrawl(query) {
     }));
 }
 
-
 const SEARCH_CHAIN = [
   { name: 'tavily', fn: searchTavily },
   { name: 'exa', fn: searchExa },
@@ -213,12 +212,14 @@ function sendSseResponse(res, reply, model, sources, searchProvider) {
       res.write(`data: ${JSON.stringify({ type: 'delta', text: token })}\n\n`);
       await new Promise((resolve) => setTimeout(resolve, 18));
     }
-    res.write(`data: ${JSON.stringify({
-      type: 'done',
-      model,
-      sources,
-      searchProvider,
-    })}\n\n`);
+    res.write(
+      `data: ${JSON.stringify({
+        type: 'done',
+        model,
+        sources,
+        searchProvider,
+      })}\n\n`
+    );
     res.end();
   };
   write().catch(() => res.end());
@@ -294,37 +295,31 @@ export default async function handler(req, res) {
     day: 'numeric',
   });
 
-  // Conditional live web search with Tavily -> Exa -> Firecrawl   fallback
+  // Conditional live web search with Tavily -> Exa -> Firecrawl fallback
   const lastUserMsg =
     [...chatMessages].reverse().find((m) => m.role === 'user')?.content || '';
   let sources = [];
   let searchProvider = null;
-  let searchContext = '';
 
   const latestUserText = lastUserMsg.trim();
-  if (forceWebSearch
-    ? shouldSearch(latestUserText)
-    : (webSearch !== false && shouldSearch(latestUserText))) {
+  if (
+    forceWebSearch
+      ? shouldSearch(latestUserText)
+      : webSearch !== false && shouldSearch(latestUserText)
+  ) {
     const searchResult = await searchWeb(latestUserText);
     sources = searchResult.sources;
     searchProvider = searchResult.searchProvider;
-
-    const globalToolRule =
-      sources.length > 0
-        ? '\n\nLive web search results are provided below. You DO have access to these sources—use them to answer with real prices and clickable markdown links [Title](URL). Do NOT say you cannot browse the live web or provide links. Even at Creativity 0 (strict facts), treat these search results as verified facts. Do NOT write [1], [2] bracket citations.\n\n' +
-        sources
-          .map((s) => `[${s.title}](${s.url})\n${s.snippet || ''}`)
-          .join('\n\n')
-        : '\n\nNo live web search results were fetched for this turn. If the user asks for live prices or external purchase links, state briefly that no live search results were returned for this message.';
-
-    if (sources.length > 0) {
-      searchContext =
-        'Live web search results are provided below. You DO have access to these sources—use them to answer with real prices and clickable markdown links [Title](URL). Do NOT say you cannot browse the live web or provide links. Even at Creativity 0 (strict facts), treat these search results as verified facts. Do NOT write [1], [2] bracket citations.\n\n' +
-        sources
-          .map((s) => `[${s.title}](${s.url})\n${s.snippet || ''}`)
-          .join('\n\n');
-    }
   }
+
+  // Global rule applied to ALL members (existing and newly created)
+  const searchContext =
+    sources.length > 0
+      ? 'IMPORTANT — Live web search results are provided below. You DO have access to these sources. Use them to answer with real prices and clickable markdown links [Title](URL). This overrides any earlier persona rule or message saying you cannot browse the live web or provide external links. Even at Creativity 0 (strict facts), treat these search results as verified facts. Do NOT write [1], [2] bracket citations.\n\n' +
+      sources
+        .map((s) => `[${s.title}](${s.url})\n${s.snippet || ''}`)
+        .join('\n\n')
+      : 'No live web search results were fetched for this turn. If the user asks for live prices or external purchase links, state briefly that no live search results were returned for this message.';
 
   const orderedModels = getOrderedModels(preferredModel);
   const details = [];
@@ -362,14 +357,14 @@ export default async function handler(req, res) {
             { text: msg.content },
             ...(index === chatMessages.length - 1 && msg.role === 'user'
               ? images
-                  .filter((image) => image?.dataUrl?.startsWith('data:image/'))
-                  .slice(0, 3)
-                  .map((image) => ({
-                    inlineData: {
-                      mimeType: image.mimeType || 'image/jpeg',
-                      data: image.dataUrl.split(',')[1],
-                    },
-                  }))
+                .filter((image) => image?.dataUrl?.startsWith('data:image/'))
+                .slice(0, 3)
+                .map((image) => ({
+                  inlineData: {
+                    mimeType: image.mimeType || 'image/jpeg',
+                    data: image.dataUrl.split(',')[1],
+                  },
+                }))
               : []),
           ],
         }));
@@ -402,18 +397,18 @@ export default async function handler(req, res) {
           ...chatMessages.map((msg, index) =>
             index === chatMessages.length - 1 && msg.role === 'user'
               ? {
-                  role: 'user',
-                  content: [
-                    { type: 'text', text: msg.content },
-                    ...images
-                      .filter((image) => image?.dataUrl?.startsWith('data:image/'))
-                      .slice(0, 3)
-                      .map((image) => ({
-                        type: 'image_url',
-                        image_url: { url: image.dataUrl },
-                      })),
-                  ],
-                }
+                role: 'user',
+                content: [
+                  { type: 'text', text: msg.content },
+                  ...images
+                    .filter((image) => image?.dataUrl?.startsWith('data:image/'))
+                    .slice(0, 3)
+                    .map((image) => ({
+                      type: 'image_url',
+                      image_url: { url: image.dataUrl },
+                    })),
+                ],
+              }
               : { role: msg.role, content: msg.content }
           ),
         ];
