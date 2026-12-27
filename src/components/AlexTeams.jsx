@@ -857,6 +857,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                 systemPrompt: combinedSystemPrompt,
                 preferredModel: member.model || undefined,
                 webSearch: true,
+                forceWebSearch: true,
                 messages: [...recentMessages, { role: 'user', content: promptText }],
             }),
         });

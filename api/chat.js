@@ -226,6 +226,7 @@ export default async function handler(req, res) {
     systemPrompt,
     preferredModel,
     webSearch = true,
+    forceWebSearch = false,
   } = req.body || {};
 
   const rawMessages =
@@ -254,7 +255,7 @@ export default async function handler(req, res) {
   let searchProvider = null;
   let searchContext = '';
 
-  if (webSearch !== false && needsWebSearch(lastUserMsg.trim())) {
+  if (forceWebSearch || (webSearch !== false && needsWebSearch(lastUserMsg.trim()))) {
     const searchResult = await searchWeb(lastUserMsg.trim());
     sources = searchResult.sources;
     searchProvider = searchResult.searchProvider;
