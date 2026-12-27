@@ -206,8 +206,6 @@ function filterSearchResults(results, query = '') {
     });
 }
 
-
-
 async function searchBrave(query) {
   const apiKey = process.env.BRAVE_API_KEY;
   if (!apiKey) return [];
