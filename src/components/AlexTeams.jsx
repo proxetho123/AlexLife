@@ -596,6 +596,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                     content: `Error: ${err.message}`,
                     model: 'Unavailable',
                     sources: [],
+                    searchProvider: null,
                     createdAt: new Date().toISOString(),
                 });
             } finally {
@@ -855,7 +856,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             body: JSON.stringify({
                 systemPrompt: combinedSystemPrompt,
                 preferredModel: member.model || undefined,
-                webSearch: false, // or tie to a toggle so counting/short relays don't trigger search
+                webSearch: true,
                 messages: [...recentMessages, { role: 'user', content: promptText }],
             }),
         });
@@ -1823,7 +1824,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                                 <TeamsFormattedMessage content={msg.content} />
                                             )}
                                             {msg.role !== 'user' && msg.sources?.length > 0 && (
-                                                <details style={{ marginTop: '8px', fontSize: '12px', color: 'var(--muted, #a39787)' }}>
+                                                <details style={{ marginTop: '8px', fontSize: '12px', color: 'var(--muted)' }}>
                                                     <summary style={{ cursor: 'pointer', userSelect: 'none' }}>
                                                         Sources ({msg.sources.length})
                                                         {msg.searchProvider ? ` · via ${msg.searchProvider}` : ''}
@@ -1835,7 +1836,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                                                 href={s.url}
                                                                 target="_blank"
                                                                 rel="noopener noreferrer"
-                                                                style={{ color: 'var(--accent-warm, #c97a40)', textDecoration: 'none' }}
+                                                                style={{ color: 'var(--accent-warm, #c97a40)', textDecoration: 'underline' }}
                                                             >
                                                                 {s.title || s.url}
                                                             </a>
