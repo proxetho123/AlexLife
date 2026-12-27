@@ -212,6 +212,11 @@ async function searchBrave(query) {
   const apiKey = process.env.BRAVE_API_KEY;
   if (!apiKey) return [];
 
+  if (!res.ok) {
+    console.warn(`Brave search failed: ${res.status} ${res.statusText} for "${query}"`);
+    return [];
+  }
+
   const url = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&country=SG&count=5`;
   const res = await fetch(url, {
     headers: {
