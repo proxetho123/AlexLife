@@ -105,47 +105,60 @@ function shouldSearch(text, prevUserText = '') {
   return false;
 }
 
-function buildSearchQueries(chatMessages) {
-  const userMsgs = chatMessages.filter((m) => m.role === 'user');
-  const latest = userMsgs[userMsgs.length - 1]?.content?.trim() || '';
+async function planSearchQueries(chatMessages) {
+  const recent = chatMessages.slice(-6);
+  const latestUser =
+    [...chatMessages].reverse().find((m) => m.role === 'user')?.content?.trim() || '';
+  if (!latestUser) return [];
 
-  const cleanedLatest = latest
-    .replace(
-      /\b(marginops|botanispec|botaniispec|shopeeseo|careguide|studiolead|bom|with link(s)?|and price(s)?|where to buy|can you give me( the)?|thing(s)?|from)\b/gi,
-      ' '
-    )
-    .replace(/[?!.,]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return [latestUser];
 
-  // If the user asks for BOM links/prices, pull real item names from recent conversation history
-  const isBomRequest = /\b(bom|materials|supplies|items|ingredients)\b/i.test(latest);
-  if (isBomRequest) {
-    const recentText = chatMessages
-      .slice(-6)
-      .map((m) => m.content || '')
-      .join(' ');
+  const transcript = recent
+    .map((m) => `${m.role === 'assistant' ? 'Assistant' : 'User'}: ${m.content.slice(0, 600)}`)
+    .join('\n\n');
 
-    const knownItems = [
-      { match: /glass jar|cork lid|vessel/i, query: '15cm glass terrarium jar cork lid site:shopee.sg' },
-      { match: /lava rock|drainage/i, query: 'volcanic lava rock terrarium drainage site:shopee.sg' },
-      { match: /cushion moss|pillow moss|moss/i, query: 'live cushion moss terrarium site:shopee.sg' },
-      { match: /fittonia|nerve plant/i, query: 'fittonia nerve plant live terrarium site:shopee.sg' },
-      { match: /charcoal|activated carbon/i, query: 'horticultural charcoal terrarium site:shopee.sg' },
-      { match: /substrate|soil/i, query: 'terrarium substrate mix site:shopee.sg' },
-    ];
+  const plannerPrompt = [
+    'You are a search query planner.',
+    'Given the conversation below, output 1 to 4 short, standalone web search queries to answer the latest user message.',
+    'Rules:',
+    '- If the user references earlier items (e.g. "BOM", "those items", "from above"), resolve them into specific product or topic queries.',
+    '- Include store or region keywords only if the user asked for them (e.g. "shopee sg" for Singapore shopping).',
+    '- Strip filler phrases and persona names.',
+    '- Return ONLY a valid JSON array of strings, nothing else. Example: ["query 1", "query 2"]',
+    '',
+    transcript,
+  ].join('\n');
 
-    const matched = knownItems
-      .filter((item) => item.match.test(recentText))
-      .map((item) => item.query);
+  try {
+    const r = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: plannerPrompt }] }],
+        }),
+      }
+    );
+    if (!r.ok) return [latestUser];
+    const data = await r.json().catch(() => ({}));
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const jsonMatch = rawText.match(/\[[\s\S]*\]/);
+    if (!jsonMatch) return [latestUser];
 
-    if (matched.length > 0) return matched.slice(0, 4);
+    const parsed = JSON.parse(jsonMatch[0]);
+    if (!Array.isArray(parsed)) return [latestUser];
+
+    const cleaned = parsed
+      .map((q) => (typeof q === 'string' ? q.trim() : ''))
+      .filter(Boolean)
+      .slice(0, 4);
+
+    return cleaned.length > 0 ? cleaned : [latestUser];
+  } catch {
+    return [latestUser];
   }
-
-  if (/\b(shopee|shoppee|lazada|buy|price|link)\b/i.test(latest) && !/shopee\.sg/i.test(cleanedLatest)) {
-    return [`${cleanedLatest} site:shopee.sg`.trim()];
-  }
-  return cleanedLatest ? [cleanedLatest] : [];
 }
 
 const BLOCKED_HOSTS = ['marginops.com', 'linkedin.com', 'sec.gov', 'facebook.com', 'instagram.com'];
@@ -167,7 +180,7 @@ function filterSearchResults(results, query = '') {
     .replace(/site:shopee\.sg/gi, '')
     .toLowerCase()
     .split(/\s+/)
-    .filter((w) => w.length >= 4 && !['with', 'from', 'live', 'terrarium', 'site', 'shopee'].includes(w));
+    .filter((w) => w.length >= 4 && !['with', 'from', 'live', 'site', 'shopee'].includes(w));
 
   return (results || [])
     .filter((r) => isAllowedSourceUrl(r?.url))
@@ -182,40 +195,6 @@ function filterSearchResults(results, query = '') {
       const haystack = `${r.title} ${r.url} ${r.snippet}`.toLowerCase();
       return keywords.some((kw) => haystack.includes(kw));
     });
-}
-
-async function searchWeb(queries) {
-  const list = Array.isArray(queries) ? queries : [queries];
-  const validQueries = list.filter(Boolean);
-  if (validQueries.length === 0) return { sources: [], searchProvider: null };
-
-  const allSources = [];
-  const seenUrls = new Set();
-  let usedProvider = null;
-
-  for (const query of validQueries) {
-    for (const provider of SEARCH_CHAIN) {
-      try {
-        const rawResults = await provider.fn(query);
-        const results = filterSearchResults(rawResults, query);
-        if (results.length > 0) {
-          usedProvider = usedProvider || provider.name;
-          // Keep max 2 results per item query so every BOM item gets a slot
-          for (const r of results.slice(0, 2)) {
-            if (!seenUrls.has(r.url)) {
-              seenUrls.add(r.url);
-              allSources.push(r);
-            }
-          }
-          break;
-        }
-      } catch {
-        // fall through to next provider
-      }
-    }
-  }
-
-  return { sources: allSources.slice(0, 10), searchProvider: usedProvider };
 }
 
 async function searchTavily(query) {
@@ -302,6 +281,38 @@ const SEARCH_CHAIN = [
   { name: 'firecrawl', fn: searchFirecrawl },
 ];
 
+async function searchWeb(queries) {
+  const list = Array.isArray(queries) ? queries : [queries];
+  const validQueries = list.filter(Boolean);
+  if (validQueries.length === 0) return { sources: [], searchProvider: null };
+
+  const allSources = [];
+  const seenUrls = new Set();
+  let usedProvider = null;
+
+  for (const query of validQueries) {
+    for (const provider of SEARCH_CHAIN) {
+      try {
+        const rawResults = await provider.fn(query);
+        const results = filterSearchResults(rawResults, query);
+        if (results.length > 0) {
+          usedProvider = usedProvider || provider.name;
+          for (const r of results.slice(0, 2)) {
+            if (!seenUrls.has(r.url)) {
+              seenUrls.add(r.url);
+              allSources.push(r);
+            }
+          }
+          break;
+        }
+      } catch {
+        // fall through to next provider
+      }
+    }
+  }
+
+  return { sources: allSources.slice(0, 10), searchProvider: usedProvider };
+}
 
 function sendSseResponse(res, reply, model, sources, searchProvider) {
   res.setHeader('Content-Type', 'text/event-stream');
@@ -411,7 +422,7 @@ export default async function handler(req, res) {
       ? shouldSearch(latestUserText, prevUserText)
       : webSearch !== false && shouldSearch(latestUserText, prevUserText)
   ) {
-    const queries = buildSearchQueries(chatMessages);
+    const queries = await planSearchQueries(chatMessages);
     const searchResult = await searchWeb(queries);
     sources = searchResult.sources;
     searchProvider = searchResult.searchProvider;
