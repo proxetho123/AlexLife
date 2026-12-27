@@ -163,24 +163,59 @@ function isAllowedSourceUrl(url) {
 }
 
 function filterSearchResults(results, query = '') {
-  const cleaned = (results || [])
+  const keywords = query
+    .replace(/site:shopee\.sg/gi, '')
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !['with', 'from', 'live', 'terrarium', 'site', 'shopee'].includes(w));
+
+  return (results || [])
     .filter((r) => isAllowedSourceUrl(r?.url))
+    .filter((r) => !/browser is no longer supported/i.test(r?.title || ''))
     .map((r) => ({
       title: (r.title || r.url).trim(),
       url: r.url.trim(),
       snippet: (r.snippet || '').slice(0, 500),
-    }));
+    }))
+    .filter((r) => {
+      if (keywords.length === 0) return true;
+      const haystack = `${r.title} ${r.url} ${r.snippet}`.toLowerCase();
+      return keywords.some((kw) => haystack.includes(kw));
+    });
+}
 
-  if (/\b(shopee|shoppee|lazada|sg|singapore)\b/i.test(query)) {
-    const shoppingFirst = cleaned.filter((r) =>
-      /shopee\.sg|lazada\.sg|carousell\.sg|terrarium|moss|lava|substrate|planter|nursery/i.test(
-        `${r.url} ${r.title} ${r.snippet}`
-      )
-    );
-    if (shoppingFirst.length > 0) return shoppingFirst;
+async function searchWeb(queries) {
+  const list = Array.isArray(queries) ? queries : [queries];
+  const validQueries = list.filter(Boolean);
+  if (validQueries.length === 0) return { sources: [], searchProvider: null };
+
+  const allSources = [];
+  const seenUrls = new Set();
+  let usedProvider = null;
+
+  for (const query of validQueries) {
+    for (const provider of SEARCH_CHAIN) {
+      try {
+        const rawResults = await provider.fn(query);
+        const results = filterSearchResults(rawResults, query);
+        if (results.length > 0) {
+          usedProvider = usedProvider || provider.name;
+          // Keep max 2 results per item query so every BOM item gets a slot
+          for (const r of results.slice(0, 2)) {
+            if (!seenUrls.has(r.url)) {
+              seenUrls.add(r.url);
+              allSources.push(r);
+            }
+          }
+          break;
+        }
+      } catch {
+        // fall through to next provider
+      }
+    }
   }
 
-  return cleaned;
+  return { sources: allSources.slice(0, 10), searchProvider: usedProvider };
 }
 
 async function searchTavily(query) {
