@@ -1878,17 +1878,9 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                         setTeamView('chat');
                                         setPendingHandoff(null);
                                     }}
-                                    style={styles.memberCard}
-                                    className="member-card"
-                                    role="button"
-                                    tabIndex={0}
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter' || e.key === ' ') {
-                                            e.preventDefault();
-                                            setChatTarget(member.id);
-                                            setTeamView('chat');
-                                            setPendingHandoff(null);
-                                        }
+                                    style={{
+                                        ...styles.memberCard,
+                                        ...(chatTarget === member.id ? styles.memberCardActive : null),
                                     }}
                                 >
                                     <div style={styles.cardTop}>
@@ -2668,7 +2660,7 @@ const styles = {
         padding: '18px',
         borderRadius: '14px',
         background: 'var(--panel, #1e1915)',
-        border: '1px solid var(--line, rgba(232,224,210,0.12))',
+        border: '1px solid transparent',
         cursor: 'pointer',
         display: 'flex',
         flexDirection: 'column',
@@ -2676,6 +2668,11 @@ const styles = {
         transition: 'border-color 0.16s ease, background 0.16s ease',
         outline: 'none',
     },
+    memberCardActive: {
+        border: '1px solid rgba(201, 122, 64, 0.65)',
+        background: 'rgba(74, 46, 25, 0.8)',
+    },
+
     cardTop: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' },
     cardTitle: { margin: 0, fontSize: '18px', color: 'var(--text, #ede6d8)' },
     roleText: { fontSize: '12px', color: 'var(--accent-warm, #c97a40)', marginTop: '3px' },

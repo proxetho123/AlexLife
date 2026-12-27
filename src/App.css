@@ -729,11 +729,25 @@ select {
   display: none;
 }
 
-.member-card:hover,
-.member-card:focus-visible {
-  border-color: rgba(201, 122, 64, 0.55);
-  background: #211a16;
+.member-card {
+  border: 1px solid transparent;
+  background: transparent;
   outline: none;
+}
+
+.member-card:hover {
+  border-color: rgba(201, 122, 64, 0.35);
+  background: #211a16;
+}
+
+.member-card:focus-visible {
+  outline: none;
+}
+
+.member-card.is-active,
+.member-card[aria-pressed="true"] {
+  border-color: rgba(201, 122, 64, 0.65);
+  background: rgba(74, 46, 25, 0.8);
 }
 
 @media (max-width: 760px) {
