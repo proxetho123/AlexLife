@@ -42,19 +42,32 @@ function PinIcon() {
 }
 
 const WELCOME_MSG = {
+  id: 'welcome-msg',
   role: 'assistant',
   content:
-    "Hey! I'm Alex. Ask me anything or log a quick check-in—I'll automatically switch models in the background if one runs out.",
+    "Hey! I'm Alex. Ask me anything or log a quick check-in. I'll automatically switch models in the background if one runs out.",
   model: 'Auto Fallback',
 };
 
+function makeId(prefix = 'id') {
+  return crypto.randomUUID?.() ?? `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 function createNewChat() {
   return {
-    id: crypto.randomUUID?.() ?? `chat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    id: makeId('chat'),
     title: 'New chat',
     updatedAt: Date.now(),
     messages: [WELCOME_MSG],
   };
+}
+
+function normalizeMessages(rawMessages) {
+  if (!Array.isArray(rawMessages) || rawMessages.length === 0) return [WELCOME_MSG];
+  return rawMessages.map((m, idx) => ({
+    ...m,
+    id: m?.id || `msg-${idx}-${m?.role || 'item'}`,
+  }));
 }
 
 function loadLocalChats() {
@@ -62,7 +75,23 @@ function loadLocalChats() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const seen = new Set();
+        const cleaned = [];
+        for (const c of parsed) {
+          if (!c?.id || seen.has(c.id)) continue;
+          seen.add(c.id);
+          cleaned.push({
+            ...c,
+            title: c.title || 'New chat',
+            updatedAt: Number.isFinite(Number(c.updatedAt)) ? Number(c.updatedAt) : Date.now(),
+            messages: normalizeMessages(c.messages),
+          });
+        }
+        if (cleaned.length > 0) {
+          return cleaned.sort((a, b) => b.updatedAt - a.updatedAt);
+        }
+      }
     }
   } catch {
     // ignore corrupted storage
@@ -224,8 +253,11 @@ function formatTime(isoOrDate) {
 }
 
 export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
-  const [chats, setChats] = useState(loadLocalChats);
-  const [activeChatId, setActiveChatId] = useState(() => loadLocalChats()[0].id);
+  const initialChatsRef = useRef(null);
+  if (!initialChatsRef.current) initialChatsRef.current = loadLocalChats();
+
+  const [chats, setChats] = useState(initialChatsRef.current);
+  const [activeChatId, setActiveChatId] = useState(initialChatsRef.current[0].id);
   const [userId, setUserId] = useState(null);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -241,11 +273,25 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
   const [pinnedMemory, setPinnedMemory] = useState(() => loadPinnedMemory(DAILY_MEMORY_KEY));
   const [attachments, setAttachments] = useState([]);
   const [attachmentNotice, setAttachmentNotice] = useState('');
+
   const bottomRef = useRef(null);
   const textareaRef = useRef(null);
   const attachmentInputRef = useRef(null);
   const abortControllerRef = useRef(null);
   const isStreamingRef = useRef(false);
+  const userIdRef = useRef(null);
+  const activeChatIdRef = useRef(activeChatId);
+  const deletedIdsRef = useRef(new Set());
+  const syncedDoneIdsRef = useRef(new Set());
+  const syncTimerRef = useRef(null);
+
+  useEffect(() => {
+    activeChatIdRef.current = activeChatId;
+  }, [activeChatId]);
+
+  useEffect(() => {
+    userIdRef.current = userId;
+  }, [userId]);
 
   const activeChat = chats.find((c) => c.id === activeChatId) ?? chats[0];
 
@@ -274,12 +320,29 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
   }, [input, activeChatId]);
 
-  // Load & live-sync chats from Supabase across devices and tabs
+  async function syncChatToSupabase(chat, uidOverride = null) {
+    const uid = uidOverride || userIdRef.current;
+    if (!uid || !chat || deletedIdsRef.current.has(chat.id)) return;
+
+    const { error } = await supabase.from('alex_chats').upsert({
+      id: chat.id,
+      user_id: uid,
+      title: chat.title || 'New chat',
+      messages: chat.messages || [WELCOME_MSG],
+      updated_at: new Date(chat.updatedAt || Date.now()).toISOString(),
+    });
+    if (error) console.error('Supabase sync error:', error.message);
+  }
+
+  // Load & live-sync chats from Supabase once per authenticated user (no activeChatId dep)
   useEffect(() => {
     let mounted = true;
     let channel = null;
+    let removeFocus = null;
+    let removeAuth = null;
 
     async function fetchChats(uid, { skipWhileStreaming = false } = {}) {
+      if (!uid || !mounted) return;
       if (skipWhileStreaming && isStreamingRef.current) return;
 
       const { data, error } = await supabase
@@ -288,45 +351,80 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
         .eq('user_id', uid)
         .order('updated_at', { ascending: false });
 
-      if (error) {
-        console.error('Supabase load error:', error.message);
+      if (error || !mounted || !Array.isArray(data)) {
+        if (error) console.error('Supabase load error:', error.message);
         return;
       }
-      if (!mounted || !data || data.length === 0) return;
 
-      const mapped = data.map((row) => ({
-        id: row.id,
-        title: row.title,
-        messages:
-          Array.isArray(row.messages) && row.messages.length > 0
-            ? row.messages
-            : [WELCOME_MSG],
-        updatedAt: new Date(row.updated_at).getTime(),
-      }));
+      const mapped = data
+        .filter((row) => row?.id && !deletedIdsRef.current.has(row.id))
+        .map((row) => ({
+          id: row.id,
+          title: row.title || 'New chat',
+          messages: normalizeMessages(row.messages),
+          updatedAt: new Date(row.updated_at).getTime() || Date.now(),
+        }));
 
       setChats((prev) => {
-        if (!isStreamingRef.current) return mapped;
-        // Preserve in-flight local streaming chat while merging other chats
+        const filteredPrev = prev.filter((c) => !deletedIdsRef.current.has(c.id));
         const byId = new Map(mapped.map((c) => [c.id, c]));
-        return prev.map((localChat) =>
-          localChat.id === activeChatId ? localChat : byId.get(localChat.id) || localChat
-        );
+
+        for (const localChat of filteredPrev) {
+          const remoteChat = byId.get(localChat.id);
+          if (!remoteChat) {
+            // Keep local chat if not yet in DB
+            byId.set(localChat.id, localChat);
+          } else if (
+            isStreamingRef.current &&
+            localChat.id === activeChatIdRef.current
+          ) {
+            byId.set(localChat.id, localChat);
+          } else if (localChat.updatedAt > remoteChat.updatedAt + 1500) {
+            byId.set(localChat.id, localChat);
+          }
+        }
+
+        const merged = Array.from(byId.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+        return merged.length > 0 ? merged : [createNewChat()];
       });
-      setActiveChatId((prev) =>
-        mapped.some((c) => c.id === prev) ? prev : mapped[0].id
-      );
+
+      setActiveChatId((prev) => {
+        if (prev && !deletedIdsRef.current.has(prev)) {
+          const existsInMapped = mapped.some((c) => c.id === prev);
+          if (existsInMapped) return prev;
+        }
+        return mapped[0]?.id ?? prev;
+      });
     }
 
-    async function initSync() {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const uid = sessionData?.session?.user?.id;
+    function scheduleRealtimeFetch(uid) {
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = setTimeout(() => {
+        void fetchChats(uid, { skipWhileStreaming: true });
+      }, 250);
+    }
+
+    async function setupForUser(uid) {
+      if (channel) {
+        try {
+          await supabase.removeChannel(channel);
+        } catch {
+          // ignore cleanup error
+        }
+        channel = null;
+      }
+
       if (!uid || !mounted) return;
+      userIdRef.current = uid;
       setUserId(uid);
 
       await fetchChats(uid);
+      if (!mounted) return;
 
+      // Unique channel name per mount prevents "cannot add callbacks after subscribe()"
+      const channelName = `alex-chats-sync-${uid}-${makeId('sub')}`;
       channel = supabase
-        .channel('alex-chats-sync')
+        .channel(channelName)
         .on(
           'postgres_changes',
           {
@@ -336,27 +434,59 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
             filter: `user_id=eq.${uid}`,
           },
           () => {
-            fetchChats(uid, { skipWhileStreaming: true });
+            scheduleRealtimeFetch(uid);
           }
         )
-        .subscribe();
+        .subscribe((status, err) => {
+          if (err) console.warn('Realtime subscribe error:', status, err);
+        });
 
-      const onFocus = () => fetchChats(uid, { skipWhileStreaming: true });
-      window.addEventListener('focus', onFocus);
-
-      return () => {
-        window.removeEventListener('focus', onFocus);
+      const onFocus = () => {
+        void fetchChats(uid, { skipWhileStreaming: true });
       };
+      window.addEventListener('focus', onFocus);
+      removeFocus?.();
+      removeFocus = () => window.removeEventListener('focus', onFocus);
     }
 
-    const cleanupPromise = initSync();
+    async function initSync() {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const initialUid = sessionData?.session?.user?.id || null;
+      if (initialUid && mounted) {
+        await setupForUser(initialUid);
+      }
+
+      const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+        const nextUid = session?.user?.id || null;
+        if (nextUid !== userIdRef.current) {
+          userIdRef.current = nextUid;
+          setUserId(nextUid);
+          if (nextUid) {
+            void setupForUser(nextUid);
+          }
+        }
+      });
+
+      removeAuth = () => authListener?.subscription?.unsubscribe?.();
+    }
+
+    void initSync();
 
     return () => {
       mounted = false;
-      if (channel) supabase.removeChannel(channel);
-      cleanupPromise?.then((fn) => fn?.());
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+      removeFocus?.();
+      removeAuth?.();
+      if (channel) {
+        try {
+          void supabase.removeChannel(channel);
+        } catch {
+          // ignore cleanup error
+        }
+        channel = null;
+      }
     };
-  }, [activeChatId]);
+  }, []);
 
   useEffect(() => {
     try {
@@ -386,50 +516,53 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [activeChat?.messages?.length, loading]);
 
-  async function syncChatToSupabase(chat) {
-    if (!userId || !chat) return;
-    const { error } = await supabase.from('alex_chats').upsert({
-      id: chat.id,
-      user_id: userId,
-      title: chat.title,
-      messages: chat.messages,
-      updated_at: new Date(chat.updatedAt).toISOString(),
-    });
-    if (error) console.error('Supabase sync error:', error.message);
-  }
-
   function handleNewChat() {
     const next = createNewChat();
-    setChats((prev) => [next, ...prev]);
+    setChats((prev) => [next, ...prev.filter((c) => c.id !== next.id)]);
     setActiveChatId(next.id);
+    activeChatIdRef.current = next.id;
     setActiveModel('Auto Fallback');
     setInput('');
     if (isMobile) setShowHistory(false);
-    syncChatToSupabase(next);
+    void syncChatToSupabase(next);
   }
 
   function handleSelectChat(id) {
     setActiveChatId(id);
+    activeChatIdRef.current = id;
     if (isMobile) setShowHistory(false);
   }
 
   function handleDeleteChat(e, id) {
     e.stopPropagation();
-    if (userId) {
-      supabase.from('alex_chats').delete().eq('id', id).eq('user_id', userId).then(() => { });
-    }
-    setChats((prev) => {
-      const remaining = prev.filter((c) => c.id !== id);
-      if (remaining.length === 0) {
-        const fresh = createNewChat();
-        setActiveChatId(fresh.id);
-        return [fresh];
-      }
-      if (activeChatId === id) {
+    deletedIdsRef.current.add(id);
+
+    const remaining = chats.filter((c) => c.id !== id);
+    if (remaining.length === 0) {
+      const fresh = createNewChat();
+      setChats([fresh]);
+      setActiveChatId(fresh.id);
+      activeChatIdRef.current = fresh.id;
+      void syncChatToSupabase(fresh);
+    } else {
+      setChats(remaining);
+      if (activeChatIdRef.current === id) {
         setActiveChatId(remaining[0].id);
+        activeChatIdRef.current = remaining[0].id;
       }
-      return remaining;
-    });
+    }
+
+    const uid = userIdRef.current;
+    if (uid) {
+      supabase
+        .from('alex_chats')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', uid)
+        .then(({ error }) => {
+          if (error) console.error('Supabase delete error:', error.message);
+        });
+    }
   }
 
   async function handleCopyMessage(messageKey, content) {
@@ -485,7 +618,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
     const combinedText = [text || 'Please review the attached files and images.', attachmentContext].filter(Boolean).join('\n\n');
 
     const userMsg = {
-      id: crypto.randomUUID?.() ?? `user-${Date.now()}`,
+      id: makeId('user'),
       role: 'user',
       content: combinedText,
       attachmentNames: visibleAttachments,
@@ -506,7 +639,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
       : baseChat.title;
 
     const streamingMessage = {
-      id: crypto.randomUUID?.() ?? `stream-${Date.now()}`,
+      id: makeId('stream'),
       role: 'assistant',
       content: '',
       model: 'Auto Fallback',
@@ -533,6 +666,8 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
     setLoading(true);
     isStreamingRef.current = true;
     setChats((prev) => prev.map((c) => (c.id === baseChat.id ? streamingChat : c)));
+
+    let finalChatToSync = null;
 
     try {
       const payload = updatedMessages
@@ -573,7 +708,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
           messages: [
             ...updatedMessages,
             {
-              id: crypto.randomUUID?.() ?? `error-${Date.now()}`,
+              id: makeId('error'),
               role: 'assistant',
               content: `Error: ${data.error || `Request failed (${res.status}).`}`,
               model: 'Unavailable',
@@ -583,8 +718,8 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
             },
           ],
         };
+        finalChatToSync = errChat;
         setChats((prev) => prev.map((c) => (c.id === baseChat.id ? errChat : c)));
-        syncChatToSupabase(errChat);
         return;
       }
 
@@ -618,7 +753,10 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
                 };
               }
               const finalChat = { ...chat, updatedAt: Date.now(), messages };
-              syncChatToSupabase(finalChat);
+              if (!syncedDoneIdsRef.current.has(streamingMessage.id)) {
+                syncedDoneIdsRef.current.add(streamingMessage.id);
+                finalChatToSync = finalChat;
+              }
               return finalChat;
             })
           );
@@ -635,7 +773,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
             messages: [
               ...updatedMessages,
               {
-                id: crypto.randomUUID?.() ?? `error-${Date.now()}`,
+                id: makeId('error'),
                 role: 'assistant',
                 content: 'Error: The response stream ended without a reply.',
                 model: 'Unavailable',
@@ -645,8 +783,8 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
               },
             ],
           };
+          finalChatToSync = errChat;
           setChats((prev) => prev.map((c) => (c.id === baseChat.id ? errChat : c)));
-          syncChatToSupabase(errChat);
         }
         return;
       }
@@ -659,7 +797,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
           messages: [
             ...updatedMessages,
             {
-              id: crypto.randomUUID?.() ?? `error-${Date.now()}`,
+              id: makeId('error'),
               role: 'assistant',
               content: `Error: ${data.error || 'The provider returned an empty reply.'}`,
               model: 'Unavailable',
@@ -669,33 +807,30 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
             },
           ],
         };
+        finalChatToSync = errChat;
         setChats((prev) => prev.map((c) => (c.id === baseChat.id ? errChat : c)));
-        syncChatToSupabase(errChat);
         return;
       }
 
       const usedModel = data.model || data.label || 'Auto Fallback';
       setActiveModel(usedModel);
-      setChats((prev) =>
-        prev.map((chat) => {
-          if (chat.id !== baseChat.id) return chat;
-          const messages = [...chat.messages];
-          const index = messages.findIndex((message) => message.id === streamingMessage.id);
-          if (index >= 0) {
-            messages[index] = {
-              ...messages[index],
-              content: data.reply,
-              model: usedModel,
-              label: data.label,
-              sources: Array.isArray(data.sources) ? data.sources : [],
-              searchProvider: data.searchProvider || null,
-            };
-          }
-          const finalChat = { ...chat, updatedAt: Date.now(), messages };
-          syncChatToSupabase(finalChat);
-          return finalChat;
-        })
-      );
+      const completedChat = {
+        ...pendingChat,
+        updatedAt: Date.now(),
+        messages: [
+          ...updatedMessages,
+          {
+            ...streamingMessage,
+            content: data.reply,
+            model: usedModel,
+            label: data.label,
+            sources: Array.isArray(data.sources) ? data.sources : [],
+            searchProvider: data.searchProvider || null,
+          },
+        ],
+      };
+      finalChatToSync = completedChat;
+      setChats((prev) => prev.map((c) => (c.id === baseChat.id ? completedChat : c)));
     } catch (err) {
       if (err?.name === 'AbortError') return;
       const netErrChat = {
@@ -704,21 +839,25 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
         messages: [
           ...updatedMessages,
           {
-            id: crypto.randomUUID?.() ?? `net-err-${Date.now()}`,
+            id: makeId('net-err'),
             role: 'assistant',
             content: `Network error: ${err.message}`,
             model: 'Offline',
             sources: [],
+            searchProvider: null,
             createdAt: new Date().toISOString(),
           },
         ],
       };
+      finalChatToSync = netErrChat;
       setChats((prev) => prev.map((c) => (c.id === baseChat.id ? netErrChat : c)));
-      syncChatToSupabase(netErrChat);
     } finally {
       abortControllerRef.current = null;
       isStreamingRef.current = false;
       setLoading(false);
+      if (finalChatToSync) {
+        void syncChatToSupabase(finalChatToSync);
+      }
     }
   }
 
@@ -831,179 +970,182 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
         </header>
 
         <div style={styles.messages}>
-          {activeChat?.messages.map((msg, i) => (
-            <div
-              key={msg.id || i}
-              style={{
-                alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
-                maxWidth: isMobile ? '88%' : '76%',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: msg.role === 'user' ? 'flex-end' : 'flex-start',
-              }}
-              onMouseEnter={() => setHoveredMessageKey(String(i))}
-              onMouseLeave={() => setHoveredMessageKey('')}
-              onPointerDown={() => setHoveredMessageKey(String(i))}
-            >
+          {(activeChat?.messages || []).map((msg, i) => {
+            const msgKey = String(msg.id || i);
+            return (
               <div
+                key={msg.id || i}
                 style={{
-                  ...styles.bubble,
-                  width: '100%',
-                  ...(msg.role === 'user' ? styles.userBubble : styles.aiBubble),
+                  alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
+                  maxWidth: isMobile ? '88%' : '76%',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: msg.role === 'user' ? 'flex-end' : 'flex-start',
                 }}
+                onMouseEnter={() => setHoveredMessageKey(msgKey)}
+                onMouseLeave={() => setHoveredMessageKey('')}
+                onPointerDown={() => setHoveredMessageKey(msgKey)}
               >
-                {editingMessageKey === String(i) && msg.role === 'user' ? (
-                  <div>
-                    <textarea
-                      value={editDraft}
-                      onChange={(e) => setEditDraft(e.target.value)}
-                      style={{
-                        ...styles.input,
-                        width: 'min(520px, 70vw)',
-                        minHeight: '72px',
-                        resize: 'vertical',
-                        marginBottom: '8px',
-                      }}
-                    />
-                    <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
-                      <button
-                        type="button"
-                        onClick={() => { setEditingMessageKey(''); setEditDraft(''); }}
-                        style={styles.editCancelBtn}
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => saveEditedMessage(i)}
-                        disabled={!editDraft.trim()}
-                        style={styles.sendBtnCompact}
-                      >
-                        Save &amp; Send
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    {Array.isArray(msg.images) && msg.images.length > 0 && (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
-                        {msg.images
-                          .filter((img) => img?.dataUrl?.startsWith('data:image/'))
-                          .map((img, idx) => (
-                            <img
-                              key={idx}
-                              src={img.dataUrl}
-                              alt={img.name || 'Uploaded image'}
-                              style={{
-                                maxWidth: '220px',
-                                maxHeight: '220px',
-                                borderRadius: '10px',
-                                objectFit: 'cover',
-                                border: '1px solid rgba(255,255,255,0.12)',
-                              }}
-                            />
-                          ))}
+                <div
+                  style={{
+                    ...styles.bubble,
+                    width: '100%',
+                    ...(msg.role === 'user' ? styles.userBubble : styles.aiBubble),
+                  }}
+                >
+                  {editingMessageKey === msgKey && msg.role === 'user' ? (
+                    <div>
+                      <textarea
+                        value={editDraft}
+                        onChange={(e) => setEditDraft(e.target.value)}
+                        style={{
+                          ...styles.input,
+                          width: 'min(520px, 70vw)',
+                          minHeight: '72px',
+                          resize: 'vertical',
+                          marginBottom: '8px',
+                        }}
+                      />
+                      <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
+                        <button
+                          type="button"
+                          onClick={() => { setEditingMessageKey(''); setEditDraft(''); }}
+                          style={styles.editCancelBtn}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => saveEditedMessage(i)}
+                          disabled={!editDraft.trim()}
+                          style={styles.sendBtnCompact}
+                        >
+                          Save &amp; Send
+                        </button>
                       </div>
-                    )}
-                    {Array.isArray(msg.attachmentNames) && msg.attachmentNames.length > 0 && (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
-                        {msg.attachmentNames.map((name, idx) => (
-                          <span
-                            key={idx}
-                            style={{
-                              padding: '4px 8px',
-                              borderRadius: '8px',
-                              fontSize: '12px',
-                              background: 'rgba(255,255,255,0.08)',
-                            }}
+                    </div>
+                  ) : (
+                    <>
+                      {Array.isArray(msg.images) && msg.images.length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
+                          {msg.images
+                            .filter((img) => img?.dataUrl?.startsWith('data:image/'))
+                            .map((img, idx) => (
+                              <img
+                                key={`${img.name || 'img'}-${idx}`}
+                                src={img.dataUrl}
+                                alt={img.name || 'Uploaded image'}
+                                style={{
+                                  maxWidth: '220px',
+                                  maxHeight: '220px',
+                                  borderRadius: '10px',
+                                  objectFit: 'cover',
+                                  border: '1px solid rgba(255,255,255,0.12)',
+                                }}
+                              />
+                            ))}
+                        </div>
+                      )}
+                      {Array.isArray(msg.attachmentNames) && msg.attachmentNames.length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
+                          {msg.attachmentNames.map((name, idx) => (
+                            <span
+                              key={`${name}-${idx}`}
+                              style={{
+                                padding: '4px 8px',
+                                borderRadius: '8px',
+                                fontSize: '12px',
+                                background: 'rgba(255,255,255,0.08)',
+                              }}
+                            >
+                              {name}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      <FormattedMessage content={msg.content} />
+                    </>
+                  )}
+                  {msg.role === 'assistant' && loading && !msg.content && (
+                    <div style={styles.thinkingRow} aria-live="polite">Thinking…</div>
+                  )}
+                  {msg.role === 'assistant' && msg.sources?.length > 0 && (
+                    <details style={{ marginTop: '8px', fontSize: '12px', color: 'var(--muted, #a39787)' }}>
+                      <summary style={{ cursor: 'pointer', userSelect: 'none' }}>
+                        Sources ({msg.sources.length})
+                        {msg.searchProvider ? ` · via ${msg.searchProvider}` : ''}
+                      </summary>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '6px' }}>
+                        {msg.sources.map((s, idx) => (
+                          <a
+                            key={`${s.url || 'src'}-${idx}`}
+                            href={s.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: 'var(--accent-warm, #c97a40)', textDecoration: 'none' }}
                           >
-                            {name}
-                          </span>
+                            {s.title || s.url}
+                          </a>
                         ))}
                       </div>
-                    )}
-                    <FormattedMessage content={msg.content} />
-                  </>
-                )}
-                {msg.role === 'assistant' && loading && !msg.content && (
-                  <div style={styles.thinkingRow} aria-live="polite">Thinking…</div>
-                )}
-                {msg.role === 'assistant' && msg.sources?.length > 0 && (
-                  <details style={{ marginTop: '8px', fontSize: '12px', color: 'var(--muted, #a39787)' }}>
-                    <summary style={{ cursor: 'pointer', userSelect: 'none' }}>
-                      Sources ({msg.sources.length})
-                      {msg.searchProvider ? ` · via ${msg.searchProvider}` : ''}
-                    </summary>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '6px' }}>
-                      {msg.sources.map((s, idx) => (
-                        <a
-                          key={s.url || idx}
-                          href={s.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{ color: 'var(--accent-warm, #c97a40)', textDecoration: 'none' }}
-                        >
-                          {s.title || s.url}
-                        </a>
-                      ))}
-                    </div>
-                  </details>
-                )}
+                    </details>
+                  )}
 
-                {(msg.role === 'assistant' && msg.model) || msg.createdAt ? (
-                  <div style={styles.modelTag}>
-                    {msg.role === 'assistant' && msg.model && (
-                      <span>{msg.model}</span>
-                    )}
-                    {msg.createdAt && (
-                      <span>
-                        {msg.role === 'assistant' && msg.model ? ' · ' : ''}
-                        {formatTime(msg.createdAt)}
-                      </span>
-                    )}
-                  </div>
-                ) : null}
-              </div>
-              <div
-                style={{
-                  ...styles.messageActions,
-                  justifyContent: msg.role === 'user' ? 'flex-end' : 'flex-start',
-                  opacity: hoveredMessageKey === String(i) || copiedMessageKey === String(i) ? 1 : 0,
-                  pointerEvents: hoveredMessageKey === String(i) || copiedMessageKey === String(i) ? 'auto' : 'none',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => handleCopyMessage(String(i), msg.content)}
-                  style={styles.messageActionBtn}
-                  title={copiedMessageKey === String(i) ? 'Copied' : msg.role === 'user' ? 'Copy prompt' : 'Copy'}
-                  aria-label={copiedMessageKey === String(i) ? 'Copied' : 'Copy'}
+                  {(msg.role === 'assistant' && msg.model) || msg.createdAt ? (
+                    <div style={styles.modelTag}>
+                      {msg.role === 'assistant' && msg.model && (
+                        <span>{msg.model}</span>
+                      )}
+                      {msg.createdAt && (
+                        <span>
+                          {msg.role === 'assistant' && msg.model ? ' · ' : ''}
+                          {formatTime(msg.createdAt)}
+                        </span>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+                <div
+                  style={{
+                    ...styles.messageActions,
+                    justifyContent: msg.role === 'user' ? 'flex-end' : 'flex-start',
+                    opacity: hoveredMessageKey === msgKey || copiedMessageKey === msgKey ? 1 : 0,
+                    pointerEvents: hoveredMessageKey === msgKey || copiedMessageKey === msgKey ? 'auto' : 'none',
+                  }}
                 >
-                  <CopyIcon checked={copiedMessageKey === String(i)} />
-                </button>
-                {msg.role === 'user' && (
                   <button
                     type="button"
-                    onClick={() => { setEditingMessageKey(String(i)); setEditDraft(msg.content); }}
+                    onClick={() => handleCopyMessage(msgKey, msg.content)}
                     style={styles.messageActionBtn}
-                    title="Edit"
-                    aria-label="Edit"
+                    title={copiedMessageKey === msgKey ? 'Copied' : msg.role === 'user' ? 'Copy prompt' : 'Copy'}
+                    aria-label={copiedMessageKey === msgKey ? 'Copied' : 'Copy'}
                   >
-                    <PencilIcon />
+                    <CopyIcon checked={copiedMessageKey === msgKey} />
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handlePinMessage(msg.content)}
-                  style={styles.messageActionBtn}
-                  title="Pin to memory"
-                  aria-label="Pin to memory"
-                >
-                  <PinIcon />
-                </button>
+                  {msg.role === 'user' && (
+                    <button
+                      type="button"
+                      onClick={() => { setEditingMessageKey(msgKey); setEditDraft(msg.content); }}
+                      style={styles.messageActionBtn}
+                      title="Edit"
+                      aria-label="Edit"
+                    >
+                      <PencilIcon />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handlePinMessage(msg.content)}
+                    style={styles.messageActionBtn}
+                    title="Pin to memory"
+                    aria-label="Pin to memory"
+                  >
+                    <PinIcon />
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
           <div ref={bottomRef} />
         </div>
 
@@ -1137,10 +1279,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
                   <span style={styles.historyTitle}>{chat.title || 'Untitled'}</span>
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDeleteChat(e, chat.id);
-                    }}
+                    onClick={(e) => handleDeleteChat(e, chat.id)}
                     style={styles.deleteBtn}
                     aria-label="Delete chat"
                     title="Delete chat"
@@ -1296,6 +1435,7 @@ const styles = {
     background: 'rgba(201, 122, 64, 0.10)',
     color: 'var(--text, #ede6d8)',
     fontSize: '11px',
+    cursor: 'pointer',
   },
   attachmentNotice: {
     color: 'var(--accent-warm, #c97a40)',
@@ -1311,6 +1451,7 @@ const styles = {
     color: 'var(--muted, #a39787)',
     display: 'grid',
     placeItems: 'center',
+    cursor: 'pointer',
   },
   input: {
     flex: 1,
