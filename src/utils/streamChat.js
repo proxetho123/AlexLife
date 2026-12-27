@@ -1,14 +1,18 @@
 export function createSseReader(onDelta, onDone) {
   return async (response) => {
-    if (!response.body) return null;
-    if (!response.ok) return null;
+    if (!response.ok) return { streamed: false, sawDelta: false, sawDone: false };
+    if (!response.body) return { streamed: false, sawDelta: false, sawDone: false };
 
     const contentType = response.headers.get('content-type') || '';
-    if (!contentType.includes('text/event-stream')) return null;
+    if (!contentType.includes('text/event-stream')) {
+      return { streamed: false, sawDelta: false, sawDone: false };
+    }
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
+    let sawDelta = false;
+    let sawDone = false;
 
     while (true) {
       const { value, done } = await reader.read();
@@ -29,8 +33,10 @@ export function createSseReader(onDelta, onDone) {
           try {
             const event = JSON.parse(payload);
             if (event.type === 'delta' && typeof event.text === 'string') {
+              sawDelta = true;
               onDelta(event.text);
             } else if (event.type === 'done') {
+              sawDone = true;
               onDone?.(event);
             }
           } catch {
@@ -40,6 +46,6 @@ export function createSseReader(onDelta, onDone) {
         boundary = buffer.indexOf('\n\n');
       }
     }
-    return true;
+    return { streamed: true, sawDelta, sawDone };
   };
 }

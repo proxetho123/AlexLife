@@ -609,22 +609,46 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
           }));
         }
       );
-      const streamed = await readSse(res);
+      const streamResult = await readSse(res);
 
-      if (streamed) return;
-      const data = await res.json().catch(() => ({}));
+      if (streamResult.streamed) {
+        if (!streamResult.sawDelta) {
+          const errChat = {
+            ...pendingChat,
+            updatedAt: Date.now(),
+            messages: [
+              ...updatedMessages,
+              {
+                id: crypto.randomUUID?.() ?? `error-${Date.now()}`,
+                role: 'assistant',
+                content: 'Error: The response stream ended without a reply.',
+                model: 'Unavailable',
+                sources: [],
+                searchProvider: null,
+                createdAt: new Date().toISOString(),
+              },
+            ],
+          };
+          setChats((prev) => prev.map((c) => (c.id === baseChat.id ? errChat : c)));
+          syncChatToSupabase(errChat);
+        }
+        return;
+      }
 
-      if (!res.ok) {
+      const data = await res.clone().json().catch(() => ({}));
+      if (!data.reply || typeof data.reply !== 'string') {
         const errChat = {
           ...pendingChat,
           updatedAt: Date.now(),
           messages: [
             ...updatedMessages,
             {
+              id: crypto.randomUUID?.() ?? `error-${Date.now()}`,
               role: 'assistant',
-              content: `Error: ${data.error || 'Request failed.'}`,
+              content: `Error: ${data.error || 'The provider returned an empty reply.'}`,
               model: 'Unavailable',
               sources: [],
+              searchProvider: null,
               createdAt: new Date().toISOString(),
             },
           ],
@@ -634,27 +658,26 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
         return;
       }
 
-      const usedModel = data.model || 'Auto Fallback';
+      const usedModel = data.model || data.label || 'Auto Fallback';
       setActiveModel(usedModel);
-
-      const finalChat = {
-        ...pendingChat,
-        updatedAt: Date.now(),
-        messages: [
-          ...updatedMessages,
-          {
-            role: 'assistant',
+      setChats((prev) => prev.map((chat) => {
+        if (chat.id !== baseChat.id) return chat;
+        const messages = [...chat.messages];
+        const index = messages.findIndex((message) => message.id === streamingMessage.id);
+        if (index >= 0) {
+          messages[index] = {
+            ...messages[index],
             content: data.reply,
             model: usedModel,
             label: data.label,
             sources: Array.isArray(data.sources) ? data.sources : [],
             searchProvider: data.searchProvider || null,
-            createdAt: new Date().toISOString(),
-          },
-        ],
-      };
-      setChats((prev) => prev.map((c) => (c.id === baseChat.id ? finalChat : c)));
-      syncChatToSupabase(finalChat);
+          };
+        }
+        const finalChat = { ...chat, updatedAt: Date.now(), messages };
+        syncChatToSupabase(finalChat);
+        return finalChat;
+      }));
     } catch (err) {
       if (err?.name === 'AbortError') return;
       const netErrChat = {

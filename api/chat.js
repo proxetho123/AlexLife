@@ -61,21 +61,17 @@ function sanitizeMessages(rawMessages) {
     }));
 }
 
-function needsWebSearch(text) {
+function shouldSearch(text) {
   if (!text) return false;
   const q = text.toLowerCase().trim();
-  if (q.length < 4) return false;
+  if (q.length < 12) return false;
 
-  if (
-    /^(yo|hi|hey|hello|sup|bruh|how are you|how you doing|what's up|whats up|gm|gn|thanks|ty|ok|okay|lol|lmao)\b/.test(
-      q
-    )
-  ) {
+  if (/^(yo|hi|hey|hello|sup|bruh|thanks|thank you|ty|ok|okay|gm|gn|how are you|how you doing|what's up|whats up)\b/.test(q)) {
     return false;
   }
 
-  return /\b(today|tonight|tomorrow|weather|forecast|news|price|stock|rate|exchange|latest|current|recent|schedule|hours|open|release|2025|2026|2027|search|lookup|source|sources|url|link|who is|what is|where is|when is)\b/.test(
-    q
+  return (
+    /(\bhttps?:\/\/|\bsearch\b|\bfind\b|\blook ?up\b|\bwhere to buy\b|\bbest\s+.+|\bdeals?\b|\bshopping\b|\bprice(?:s)?\b|\breview(?:s)?\b|\bnews\b|\blatest\b|\bcurrent\b|\btoday\b|\btomorrow\b|\btonight\b|\bweather\b|\bforecast\b|\b2026\b|\bsources?\b|\burls?\b|\blinks?\b)/.test(q)
   );
 }
 
@@ -280,7 +276,9 @@ export default async function handler(req, res) {
   let searchProvider = null;
   let searchContext = '';
 
-  if (forceWebSearch || (webSearch !== false && needsWebSearch(lastUserMsg.trim()))) {
+  if (forceWebSearch
+    ? shouldSearch(lastUserMsg.trim())
+    : (webSearch !== false && shouldSearch(lastUserMsg.trim()))) {
     const searchResult = await searchWeb(lastUserMsg.trim());
     sources = searchResult.sources;
     searchProvider = searchResult.searchProvider;
