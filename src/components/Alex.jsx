@@ -489,8 +489,14 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
       role: 'user',
       content: combinedText,
       attachmentNames: visibleAttachments,
+      images: imageAttachments.map((item) => ({
+        name: item.name,
+        mimeType: item.mimeType,
+        dataUrl: item.dataUrl,
+      })),
       createdAt: new Date().toISOString(),
     };
+
     const updatedMessages = [...baseChat.messages, userMsg];
     const isFirstUserMsg = baseChat.title === 'New chat';
     const nextTitle = isFirstUserMsg
@@ -878,7 +884,46 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
                     </div>
                   </div>
                 ) : (
-                  <FormattedMessage content={msg.content} />
+                  <>
+                    {Array.isArray(msg.images) && msg.images.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
+                        {msg.images
+                          .filter((img) => img?.dataUrl?.startsWith('data:image/'))
+                          .map((img, idx) => (
+                            <img
+                              key={idx}
+                              src={img.dataUrl}
+                              alt={img.name || 'Uploaded image'}
+                              style={{
+                                maxWidth: '220px',
+                                maxHeight: '220px',
+                                borderRadius: '10px',
+                                objectFit: 'cover',
+                                border: '1px solid rgba(255,255,255,0.12)',
+                              }}
+                            />
+                          ))}
+                      </div>
+                    )}
+                    {Array.isArray(msg.attachmentNames) && msg.attachmentNames.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
+                        {msg.attachmentNames.map((name, idx) => (
+                          <span
+                            key={idx}
+                            style={{
+                              padding: '4px 8px',
+                              borderRadius: '8px',
+                              fontSize: '12px',
+                              background: 'rgba(255,255,255,0.08)',
+                            }}
+                          >
+                            {name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <FormattedMessage content={msg.content} />
+                  </>
                 )}
                 {msg.role === 'assistant' && loading && !msg.content && (
                   <div style={styles.thinkingRow} aria-live="polite">Thinking…</div>
