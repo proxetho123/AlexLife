@@ -302,38 +302,6 @@ const SEARCH_CHAIN = [
   { name: 'firecrawl', fn: searchFirecrawl },
 ];
 
-async function searchWeb(queries) {
-  const list = Array.isArray(queries) ? queries : [queries];
-  const validQueries = list.filter(Boolean);
-  if (validQueries.length === 0) return { sources: [], searchProvider: null };
-
-  const allSources = [];
-  const seenUrls = new Set();
-  let usedProvider = null;
-
-  for (const query of validQueries) {
-    for (const provider of SEARCH_CHAIN) {
-      try {
-        const rawResults = await provider.fn(query);
-        const results = filterSearchResults(rawResults, query);
-        if (results.length > 0) {
-          usedProvider = usedProvider || provider.name;
-          for (const r of results) {
-            if (!seenUrls.has(r.url)) {
-              seenUrls.add(r.url);
-              allSources.push(r);
-            }
-          }
-          break; // stop fallback chain for this query once a provider works
-        }
-      } catch {
-        // fall through to next provider
-      }
-    }
-  }
-
-  return { sources: allSources.slice(0, 8), searchProvider: usedProvider };
-}
 
 function sendSseResponse(res, reply, model, sources, searchProvider) {
   res.setHeader('Content-Type', 'text/event-stream');
