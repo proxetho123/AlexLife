@@ -208,10 +208,8 @@ function filterSearchResults(results, query = '') {
 
 async function searchBrave(query) {
   const apiKey = process.env.BRAVE_API_KEY;
-  if (!apiKey) return [];
-
-  if (!res.ok) {
-    console.warn(`Brave search failed: ${res.status} ${res.statusText} for "${query}"`);
+  if (!apiKey) {
+    console.warn('BRAVE_API_KEY is missing');
     return [];
   }
 
@@ -222,7 +220,12 @@ async function searchBrave(query) {
       'X-Subscription-Token': apiKey,
     },
   });
-  if (!res.ok) return [];
+
+  if (!res.ok) {
+    console.warn(`Brave search failed: ${res.status} ${res.statusText} for "${query}"`);
+    return [];
+  }
+
   const data = await res.json();
 
   return (data.web?.results || [])
