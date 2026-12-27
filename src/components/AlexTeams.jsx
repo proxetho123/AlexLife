@@ -1961,45 +1961,29 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                             {activeMembers.length === 0 ? (
                                 <div style={styles.rosterEmpty}>No members yet</div>
                             ) : (
-                                    activeMembers.map((member, idx) => {
-                                        const active = !isTeamRoom && activeMember?.id === member.id;
-                                        const nextMember = activeMembers[idx + 1];
-                                        const nextActive = nextMember && !isTeamRoom && activeMember?.id === nextMember.id;
-                                        const showDivider = !isMobile && !active && !nextActive && idx < activeMembers.length - 1;
-
-                                        return (
-                                            <React.Fragment key={member.id}>
-                                                <button
-                                                    type="button"
-                                                    onMouseDown={(e) => e.preventDefault()}
-                                                    onClick={(e) => {
-                                                        e.currentTarget.blur();
-                                                        setChatTarget(member.id);
-                                                        setPendingHandoff(null);
-                                                    }}
-                                                    style={{
-                                                        ...styles.rosterItem,
-                                                        ...(isMobile ? styles.rosterChipMobile : {}),
-                                                        ...(active ? styles.rosterItemActive : {}),
-                                                    }}
-                                                >
-                                                    <div style={styles.rosterName}>{member.name}</div>
-                                                    {!isMobile && <div style={styles.rosterSub}>{member.role}</div>}
-                                                </button>
-                                                {showDivider && (
-                                                    <div
-                                                        aria-hidden="true"
-                                                        style={{
-                                                            height: '1px',
-                                                            margin: '2px 10px',
-                                                            background: 'rgba(232, 224, 210, 0.06)',
-                                                        }}
-                                                    />
-                                                )}
-                                            </React.Fragment>
-                                        );
-                                    })
-
+                                activeMembers.map((member) => {
+                                    const active = !isTeamRoom && activeMember?.id === member.id;
+                                    return (
+                                        <button
+                                            key={member.id}
+                                            type="button"
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            onClick={(e) => {
+                                                e.currentTarget.blur();
+                                                setChatTarget(member.id);
+                                                setPendingHandoff(null);
+                                            }}
+                                            style={{
+                                                ...styles.rosterItem,
+                                                ...(isMobile ? styles.rosterChipMobile : {}),
+                                                ...(active ? styles.rosterItemActive : {}),
+                                            }}
+                                        >
+                                            <div style={styles.rosterName}>{member.name}</div>
+                                            {!isMobile && <div style={styles.rosterSub}>{member.role}</div>}
+                                        </button>
+                                    );
+                                })
                             )}
                         </div>
                     </aside>
