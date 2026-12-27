@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../supabaseClient';
 import { copyText } from '../utils/clipboard';
+import CodeBlock from './CodeBlock';
 
 const TEAMS_KEY = 'alexlife.teams.v1';
 const LEGACY_CHATS_KEY = 'alexlife.teams.chats.v1';
@@ -88,6 +89,55 @@ function stripSpeakerPrefix(text, memberName) {
     }
     cleaned = cleaned.replace(/\n{1,2}\[[^\]]+\]\s*:\s*[\s\S]*$/, '').trim();
     return cleaned || text.trim();
+}
+
+function TeamsFormattedMessage({ content }) {
+    if (!content) return null;
+
+    const segments = [];
+    const fencePattern = /```([a-zA-Z0-9_-]*)[^\S\r\n]*(?:\r?\n|^)([\s\S]*?)(?:```|$)/g;
+    let lastIndex = 0;
+    let match;
+
+    while ((match = fencePattern.exec(content)) !== null) {
+        if (match.index > lastIndex) {
+            segments.push({ type: 'text', text: content.slice(lastIndex, match.index) });
+        }
+        segments.push({
+            type: 'code',
+            language: match[1] || 'code',
+            code: match[2].replace(/^\r?\n/, '').replace(/\r?\n$/, ''),
+        });
+        lastIndex = fencePattern.lastIndex;
+    }
+
+    if (lastIndex < content.length) {
+        segments.push({ type: 'text', text: content.slice(lastIndex) });
+    }
+    if (segments.length === 0) segments.push({ type: 'text', text: content });
+
+    return (
+        <div style={{ margin: 0 }}>
+            {segments.map((segment, index) =>
+                segment.type === 'code'
+                    ? (
+                        <CodeBlock
+                            key={`code-${index}`}
+                            language={segment.language}
+                            code={segment.code}
+                        />
+                    )
+                    : (
+                        <div
+                            key={`text-${index}`}
+                            style={{ whiteSpace: 'pre-wrap' }}
+                        >
+                            {segment.text}
+                        </div>
+                    )
+            )}
+        </div>
+    );
 }
 
 function clampRelayHops(value) {
@@ -431,20 +481,6 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             () => setCopiedMessageId((current) => current === messageId ? '' : current),
             1500
         );
-    }
-
-    async function handlePasteInput() {
-        try {
-            const pasted = navigator.clipboard?.readText ? await navigator.clipboard.readText() : '';
-            if (pasted) {
-                setChatInput((current) =>
-                    `${current}${current && !/\s$/.test(current) ? ' ' : ''}${pasted}`
-                );
-            }
-            chatInputRef.current?.focus();
-        } catch {
-            chatInputRef.current?.focus();
-        }
     }
 
     async function saveEditedMessage(msg) {
@@ -1554,7 +1590,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                                     </div>
                                                 </div>
                                             ) : (
-                                                <div style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>
+                                                <TeamsFormattedMessage content={msg.content} />
                                             )}
                                             {msg.role !== 'user' && msg.sources?.length > 0 && (
                                                 <details style={{ marginTop: '8px', fontSize: '12px', color: 'var(--muted, #a39787)' }}>
@@ -1735,14 +1771,6 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                 }}
                                 disabled={loading || (isTeamRoom && activeMembers.length === 0)}
                             />
-                            <button
-                                type="button"
-                                onClick={handlePasteInput}
-                                disabled={loading}
-                                style={styles.messageActionBtn}
-                            >
-                                Paste
-                            </button>
                             <button
                                 type="submit"
                                 disabled={loading || !chatInput.trim() || (isTeamRoom && activeMembers.length === 0)}

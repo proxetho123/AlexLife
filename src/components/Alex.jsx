@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../supabaseClient';
 import { copyText } from '../utils/clipboard';
+import CodeBlock from './CodeBlock';
 
 const STORAGE_KEY = 'alexlife.alex.chats.v1';
 
@@ -89,11 +90,45 @@ function renderInline(text) {
 
 function FormattedMessage({ content }) {
   if (!content) return null;
-  const lines = content.split('\n');
+
+  const segments = [];
+  const fencePattern = /```([a-zA-Z0-9_-]*)[^\S\r\n]*(?:\r?\n|^)([\s\S]*?)(?:```|$)/g;
+  let lastIndex = 0;
+  let match;
+
+  while ((match = fencePattern.exec(content)) !== null) {
+    if (match.index > lastIndex) {
+      segments.push({ type: 'text', text: content.slice(lastIndex, match.index) });
+    }
+    segments.push({
+      type: 'code',
+      language: match[1] || 'code',
+      code: match[2].replace(/^\r?\n/, '').replace(/\r?\n$/, ''),
+    });
+    lastIndex = fencePattern.lastIndex;
+  }
+
+  if (lastIndex < content.length) {
+    segments.push({ type: 'text', text: content.slice(lastIndex) });
+  }
+
+  if (segments.length === 0) segments.push({ type: 'text', text: content });
 
   return (
     <div style={{ margin: 0 }}>
-      {lines.map((line, i) => {
+      {segments.map((segment, segmentIndex) => {
+        if (segment.type === 'code') {
+          return (
+            <CodeBlock
+              key={`code-${segmentIndex}`}
+              language={segment.language}
+              code={segment.code}
+            />
+          );
+        }
+
+        const lines = segment.text.split(/\r?\n/);
+        return lines.map((line, i) => {
         const trimmed = line.trim();
 
         // Horizontal rule (*** or ---)
@@ -145,7 +180,8 @@ function FormattedMessage({ content }) {
           return <div key={i} style={{ height: '8px' }} />;
         }
 
-        return <div key={i}>{renderInline(line)}</div>;
+        return <div key={`${segmentIndex}-${i}`}>{renderInline(line)}</div>;
+        });
       })}
     </div>
   );
@@ -358,16 +394,6 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
     await copyText(content);
     setCopiedMessageKey(messageKey);
     window.setTimeout(() => setCopiedMessageKey((current) => current === messageKey ? '' : current), 1500);
-  }
-
-  async function handlePasteInput() {
-    try {
-      const pasted = navigator.clipboard?.readText ? await navigator.clipboard.readText() : '';
-      if (pasted) setInput((current) => `${current}${current && !/\s$/.test(current) ? ' ' : ''}${pasted}`);
-      textareaRef.current?.focus();
-    } catch {
-      textareaRef.current?.focus();
-    }
   }
 
   async function sendText(text, baseChat = activeChat) {
@@ -736,9 +762,6 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
             disabled={loading}
           />
 
-          <button type="button" onClick={handlePasteInput} disabled={loading} style={styles.messageActionBtn}>
-            Paste
-          </button>
           <button type="submit" disabled={loading || !input.trim()} style={styles.sendBtn}>
             Send
           </button>
