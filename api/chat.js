@@ -208,10 +208,7 @@ function filterSearchResults(results, query = '') {
 
 async function searchBrave(query) {
   const apiKey = process.env.BRAVE_API_KEY;
-  if (!apiKey) {
-    console.warn('BRAVE_API_KEY is missing');
-    return [];
-  }
+  if (!apiKey) return [];
 
   const cleanQuery = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 400);
   if (!cleanQuery) return [];
@@ -220,10 +217,6 @@ async function searchBrave(query) {
     q: cleanQuery,
     count: '5',
   });
-  // Optional: only bias to SG if the query isn't explicitly for another city
-  if (!/\bjakarta\b/i.test(cleanQuery)) {
-    params.set('country', 'SG');
-  }
 
   const url = `https://api.search.brave.com/res/v1/web/search?${params.toString()}`;
   const res = await fetch(url, {
@@ -234,8 +227,8 @@ async function searchBrave(query) {
   });
 
   if (!res.ok) {
-    const errBody = await res.text().catch(() => '');
-    console.warn(`Brave search failed: ${res.status} for "${cleanQuery}" — ${errBody.slice(0, 300)}`);
+    const errText = await res.text().catch(() => '');
+    console.warn(`Brave search failed: ${res.status} for "${cleanQuery}" — ${errText.slice(0, 240)}`);
     return [];
   }
 
