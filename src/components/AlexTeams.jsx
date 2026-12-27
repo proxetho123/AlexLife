@@ -566,12 +566,26 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         const accessToken = sessionData?.session?.access_token;
         if (!accessToken) throw new Error('Session expired. Please sign in again.');
 
-        const recentMessages = history.slice(-6).map((m) => ({
+        // Keep the latest user prompt pinned so it never drops off during long relays
+        const lastUserMsg = [...history].reverse().find((m) => m.role === 'user');
+        const tail = history.slice(-10);
+        const windowed =
+            lastUserMsg && !tail.includes(lastUserMsg)
+                ? [lastUserMsg, ...tail]
+                : tail;
+
+        const recentMessages = windowed.map((m) => ({
             role: m.role === 'user' ? 'user' : 'assistant',
             content: m.content,
         }));
 
-        const speakerGuard = `You are ${member.name} (${member.role}). Reply strictly in your own voice as a single speaker. Never write [Name]: prefixes, dialogue tags, or responses on behalf of other team members.`;
+        const speakerGuard = [
+            `You are ${member.name} (${member.role}). Reply strictly in your own voice as a single speaker.`,
+            `Never write [Name]: prefixes, dialogue tags, or responses on behalf of other team members.`,
+            `Never mention your model name (e.g., Gemini 3.5 Flash-Lite) or run unprompted status reviews.`,
+            `Always follow the user's latest task and formatting rules over your default checklist.`,
+        ].join(' ');
+
         const combinedSystemPrompt = member.systemPrompt
             ? `${member.systemPrompt}\n\n${speakerGuard}`
             : speakerGuard;
@@ -585,7 +599,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             body: JSON.stringify({
                 systemPrompt: combinedSystemPrompt,
                 preferredModel: member.model || undefined,
-                webSearch: true,
+                webSearch: false, // or tie to a toggle so counting/short relays don't trigger search
                 messages: [...recentMessages, { role: 'user', content: promptText }],
             }),
         });
