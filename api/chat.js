@@ -352,7 +352,14 @@ async function searchWeb(queries, mode = 'general') {
   if (validQueries.length === 0) return { sources: [], searchProvider: null };
 
   const chain = SEARCH_CHAINS[mode] || SEARCH_CHAINS.general;
-  const batchResults = await Promise.all(validQueries.map((q) => runSingleQuery(q, chain)));
+  const batchResults = [];
+
+  for (let i = 0; i < validQueries.length; i++) {
+    if (i > 0 && chain[0]?.name === 'brave') {
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+    }
+    batchResults.push(await runSingleQuery(validQueries[i], chain));
+  }
 
   const allSources = [];
   const seenUrls = new Set();
@@ -367,6 +374,7 @@ async function searchWeb(queries, mode = 'general') {
       }
     }
   }
+
 
   return {
     sources: allSources.slice(0, 14),
