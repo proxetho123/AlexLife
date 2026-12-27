@@ -181,6 +181,45 @@ async function searchWeb(query) {
   return { sources: [], searchProvider: null };
 }
 
+function sendSseResponse(res, reply, model, sources, searchProvider) {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.status(200);
+
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const tokens = reply.match(/\S+\s*/g) || [reply];
+      for (const token of tokens) {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'delta', text: token })}\n\n`));
+        await new Promise((resolve) => setTimeout(resolve, 18));
+      }
+      controller.enqueue(encoder.encode(`data: ${JSON.stringify({
+        type: 'done',
+        model,
+        sources,
+        searchProvider,
+      })}\n\n`));
+      controller.close();
+    },
+  });
+
+  const reader = stream.getReader();
+  (async () => {
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        res.write(Buffer.from(value));
+      }
+      res.end();
+    } catch {
+      res.end();
+    }
+  })();
+}
+
 export default async function handler(req, res) {
   const token = getBearerToken(req);
   if (!token) {
@@ -227,6 +266,8 @@ export default async function handler(req, res) {
     preferredModel,
     webSearch = true,
     forceWebSearch = false,
+    stream = false,
+    images = [],
   } = req.body || {};
 
   const rawMessages =
@@ -298,9 +339,22 @@ export default async function handler(req, res) {
       let reply = '';
 
       if (m.provider === 'gemini') {
-        const contents = chatMessages.map((msg) => ({
+        const contents = chatMessages.map((msg, index) => ({
           role: msg.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: msg.content }],
+          parts: [
+            { text: msg.content },
+            ...(index === chatMessages.length - 1 && msg.role === 'user'
+              ? images
+                  .filter((image) => image?.dataUrl?.startsWith('data:image/'))
+                  .slice(0, 3)
+                  .map((image) => ({
+                    inlineData: {
+                      mimeType: image.mimeType || 'image/jpeg',
+                      data: image.dataUrl.split(',')[1],
+                    },
+                  }))
+              : []),
+          ],
         }));
 
         const r = await fetch(
@@ -325,6 +379,26 @@ export default async function handler(req, res) {
 
         reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
       } else {
+        const openAiMessages = [
+          { role: 'system', content: effectiveSystemPrompt },
+          ...chatMessages.map((msg, index) =>
+            index === chatMessages.length - 1 && msg.role === 'user'
+              ? {
+                  role: 'user',
+                  content: [
+                    { type: 'text', text: msg.content },
+                    ...images
+                      .filter((image) => image?.dataUrl?.startsWith('data:image/'))
+                      .slice(0, 3)
+                      .map((image) => ({
+                        type: 'image_url',
+                        image_url: { url: image.dataUrl },
+                      })),
+                  ],
+                }
+              : { role: msg.role, content: msg.content }
+          ),
+        ];
         const r = await fetch(m.url, {
           method: 'POST',
           headers: {
@@ -333,10 +407,7 @@ export default async function handler(req, res) {
           },
           body: JSON.stringify({
             model: m.model,
-            messages: [
-              { role: 'system', content: effectiveSystemPrompt },
-              ...chatMessages,
-            ],
+            messages: openAiMessages,
           }),
         });
 
@@ -352,6 +423,11 @@ export default async function handler(req, res) {
       if (!reply) {
         details.push(`${m.label}: empty reply`);
         continue;
+      }
+
+      if (stream === true) {
+        sendSseResponse(res, reply, m.id, sources, searchProvider);
+        return;
       }
 
       return res.status(200).json({

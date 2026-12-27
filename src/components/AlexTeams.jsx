@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../supabaseClient';
 import { copyText } from '../utils/clipboard';
+import { createSseReader } from '../utils/streamChat';
+import { buildPinnedContext, loadPinnedMemory, savePinnedMemory, createPinnedMemory } from '../utils/pinnedMemory';
+import { readTextFile, extractPdfText, resizeImageFile, buildAttachmentContext } from '../utils/attachments';
+import PinnedMemoryModal from './PinnedMemoryModal';
 import CodeBlock from './CodeBlock';
 
 const TEAMS_KEY = 'alexlife.teams.v1';
@@ -25,6 +29,15 @@ function PencilIcon() {
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
             <path d="M12 20h9" />
             <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z" />
+        </svg>
+    );
+}
+
+function PinIcon() {
+    return (
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <path d="M12 17v5" />
+            <path d="M5 3h14l-2 6v3l3 3H4l3-3V9Z" />
         </svg>
     );
 }
@@ -350,8 +363,14 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     const [editingMessageId, setEditingMessageId] = useState('');
     const [editDraft, setEditDraft] = useState('');
     const [hoveredMessageId, setHoveredMessageId] = useState('');
+    const [showTeamMemory, setShowTeamMemory] = useState(false);
+    const [teamMemoryState, setTeamMemoryState] = useState({ key: '', items: [] });
+    const [attachments, setAttachments] = useState([]);
+    const [attachmentNotice, setAttachmentNotice] = useState('');
     const bottomRef = useRef(null);
     const chatInputRef = useRef(null);
+    const abortControllerRef = useRef(null);
+    const attachmentInputRef = useRef(null);
 
     useEffect(() => {
         autoRelayRef.current = autoRelay;
@@ -392,6 +411,26 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
 
     const activeDept = departments.find((d) => d.id === activeDeptId) ?? null;
     const activeTeam = activeDept?.teams?.find((t) => t.id === activeTeamId) ?? null;
+    const teamMemoryKey = activeTeam
+        ? `alexlife.memory.team.${activeTeam.id}`
+        : 'alexlife.memory.team.none';
+    const teamMemory = teamMemoryState.key === teamMemoryKey ? teamMemoryState.items : [];
+    const setTeamMemory = (updater) => {
+        setTeamMemoryState((previous) => {
+            const current = previous.key === teamMemoryKey ? previous.items : [];
+            const next = typeof updater === 'function' ? updater(current) : updater;
+            return { key: teamMemoryKey, items: next };
+        });
+    };
+    useEffect(() => {
+        setTeamMemoryState({ key: teamMemoryKey, items: loadPinnedMemory(teamMemoryKey) });
+    }, [teamMemoryKey]);
+
+    useEffect(() => {
+        if (teamMemoryState.key === teamMemoryKey) {
+            savePinnedMemory(teamMemoryKey, teamMemoryState.items);
+        }
+    }, [teamMemoryKey, teamMemoryState]);
     const activeMembers = activeTeam?.members || [];
     const isTeamRoom = chatTarget === 'team' || !activeMembers.some((m) => m.id === chatTarget);
     const activeMember = !isTeamRoom
@@ -523,6 +562,43 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         );
     }
 
+    function handlePinTeamMessage(content) {
+        const text = content?.trim();
+        if (!text || !activeTeam) return;
+        setTeamMemory((current) => [...current, createPinnedMemory(text)]);
+    }
+
+    async function handleAttachmentFiles(files) {
+        const selected = Array.from(files || []);
+        for (const file of selected) {
+            const lowerName = file.name.toLowerCase();
+            try {
+                if (/\.(txt|md|csv)$/.test(lowerName)) {
+                    const text = await readTextFile(file);
+                    setAttachments((current) => [
+                        ...current,
+                        { kind: 'text', name: file.name, mimeType: file.type || 'text/plain', text: text.slice(0, 25000), notice: text.length > 25000 ? 'Text truncated to 25,000 characters.' : '' },
+                    ]);
+                } else if (lowerName.endsWith('.pdf')) {
+                    const result = await extractPdfText(file);
+                    setAttachments((current) => [
+                        ...current,
+                        { kind: 'text', name: file.name, mimeType: 'application/pdf', text: result.text, notice: result.notice },
+                    ]);
+                    if (result.notice) setAttachmentNotice(result.notice);
+                } else if (/^image\/(png|jpeg|webp)$/.test(file.type) || /\.(png|jpg|jpeg|webp)$/.test(lowerName)) {
+                    const result = await resizeImageFile(file);
+                    setAttachments((current) => [
+                        ...current,
+                        { kind: 'image', name: file.name, mimeType: result.mimeType, dataUrl: result.dataUrl },
+                    ]);
+                }
+            } catch (err) {
+                setAttachmentNotice(err?.message || `Could not read ${file.name}.`);
+            }
+        }
+    }
+
     async function saveEditedMessage(msg) {
         const editedText = editDraft.trim();
         if (!editedText || !currentChatKey || !activeThread || loading) return;
@@ -566,14 +642,27 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             const startMember =
                 activeMembers.find((member) => member.id === selectedStartMemberId) ||
                 activeMembers[0];
-            await runTeamMemberTurn(startMember, editedText, 0, historySnapshot, activeThread.id);
+            const imageAttachments = attachments
+                .filter((item) => item.kind === 'image')
+                .map((item) => ({ mimeType: item.mimeType, dataUrl: item.dataUrl }));
+            await runTeamMemberTurn(startMember, editedText, 0, historySnapshot, activeThread.id, imageAttachments);
         } else if (activeMember) {
             setLoading(true);
             try {
+                const imageAttachments = attachments
+                    .filter((item) => item.kind === 'image')
+                    .map((item) => ({ mimeType: item.mimeType, dataUrl: item.dataUrl }));
+                abortControllerRef.current?.abort();
+                const controller = new AbortController();
+                abortControllerRef.current = controller;
                 const { reply, model, sources, searchProvider } = await callMemberApi(
                     activeMember,
                     editedText,
-                    historySnapshot
+                    historySnapshot,
+                    undefined,
+                    undefined,
+                    controller.signal,
+                    imageAttachments
                 );
                 appendMessageToThread(currentChatKey, activeThread.id, {
                     id: uid('msg'),
@@ -818,7 +907,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         return activeMembers[(idx + 1) % activeMembers.length];
     }
 
-    async function callMemberApi(member, promptText, history) {
+    async function callMemberApi(member, promptText, history, onDelta, onDone, signal, images = []) {
         const { data: sessionData } = await supabase.auth.getSession();
         const accessToken = sessionData?.session?.access_token;
         if (!accessToken) throw new Error('Session expired. Please sign in again.');
@@ -846,6 +935,10 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         const combinedSystemPrompt = member.systemPrompt
             ? `${member.systemPrompt}\n\n${speakerGuard}`
             : speakerGuard;
+        const pinnedContext = buildPinnedContext(teamMemory);
+        const combinedPromptWithMemory = pinnedContext
+            ? `${pinnedContext}\n\n${combinedSystemPrompt}`
+            : combinedSystemPrompt;
 
         const res = await fetch('/api/chat', {
             method: 'POST',
@@ -854,13 +947,39 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                 Authorization: `Bearer ${accessToken}`,
             },
             body: JSON.stringify({
-                systemPrompt: combinedSystemPrompt,
+                systemPrompt: combinedPromptWithMemory,
                 preferredModel: member.model || undefined,
                 webSearch: true,
                 forceWebSearch: true,
+                stream: true,
+                images,
                 messages: [...recentMessages, { role: 'user', content: promptText }],
             }),
+            signal,
         });
+
+        let streamedReply = '';
+        let streamedDone = null;
+        const readSse = createSseReader(
+            (delta) => {
+                streamedReply += delta;
+                onDelta?.(delta);
+            },
+            (done) => {
+                streamedDone = done;
+                onDone?.(done);
+            }
+        );
+        const streamed = await readSse(res);
+        if (streamed) {
+            return {
+                reply: stripSpeakerPrefix(streamedReply, member.name),
+                model: streamedDone?.model || member.model || 'Auto Fallback',
+                sources: Array.isArray(streamedDone?.sources) ? streamedDone.sources : [],
+                searchProvider: streamedDone?.searchProvider || null,
+                streamed: true,
+            };
+        }
 
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || 'Request failed.');
@@ -875,7 +994,13 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     async function handleSendMemberMessage(e) {
         e.preventDefault();
         const text = chatInput.trim();
-        if (!text || loading || !activeMember || !currentChatKey) return;
+        if ((!text && attachments.length === 0) || loading || !activeMember || !currentChatKey) return;
+        const attachmentContext = buildAttachmentContext(attachments);
+        const imageAttachments = attachments
+            .filter((item) => item.kind === 'image')
+            .map((item) => ({ mimeType: item.mimeType, dataUrl: item.dataUrl }));
+        const promptText = [text || 'Please review the attached files and images.', attachmentContext].filter(Boolean).join('\n\n');
+        const attachmentNames = attachments.map((item) => item.name);
 
         const bucket = ensureBucket(threadsStore, currentChatKey);
         const threadId = bucket.activeThreadId || bucket.threads[0].id;
@@ -885,33 +1010,125 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             id: uid('msg'),
             role: 'user',
             senderName: 'You',
-            content: text,
+            content: promptText,
+            attachmentNames,
             createdAt: new Date().toISOString(),
         };
         const historySnapshot = [...baseHistory, userMsg];
         setChatInput('');
+        setAttachments([]);
+        setAttachmentNotice('');
         appendMessageToThread(currentChatKey, threadId, userMsg);
         setLoading(true);
 
+        const placeholder = {
+            id: uid('msg'),
+            role: 'assistant',
+            senderName: activeMember.name,
+            senderRole: activeMember.role,
+            memberId: activeMember.id,
+            content: '',
+            model: activeMember.model || 'Auto Fallback',
+            sources: [],
+            searchProvider: null,
+            createdAt: new Date().toISOString(),
+        };
+        appendMessageToThread(currentChatKey, threadId, placeholder);
+
+        abortControllerRef.current?.abort();
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
+
         try {
-            const { reply, model, sources, searchProvider } = await callMemberApi(
+            const { reply, model, sources, searchProvider, streamed } = await callMemberApi(
                 activeMember,
-                text,
-                historySnapshot
+                promptText,
+                historySnapshot,
+                (delta) => {
+                    setThreadsStore((prev) => {
+                        const bucket = ensureBucket(prev, currentChatKey);
+                        return {
+                            ...prev,
+                            [currentChatKey]: {
+                                activeThreadId: threadId,
+                                threads: bucket.threads.map((thread) =>
+                                    thread.id === threadId
+                                        ? {
+                                            ...thread,
+                                            messages: thread.messages.map((message) =>
+                                                message.id === placeholder.id
+                                                    ? { ...message, content: `${message.content}${delta}` }
+                                                    : message
+                                            ),
+                                        }
+                                        : thread
+                                ),
+                            },
+                        };
+                    });
+                },
+                (done) => {
+                    setThreadsStore((prev) => {
+                        const bucket = ensureBucket(prev, currentChatKey);
+                        return {
+                            ...prev,
+                            [currentChatKey]: {
+                                activeThreadId: threadId,
+                                threads: bucket.threads.map((thread) =>
+                                    thread.id === threadId
+                                        ? {
+                                            ...thread,
+                                            messages: thread.messages.map((message) =>
+                                                message.id === placeholder.id
+                                                    ? {
+                                                        ...message,
+                                                        model: done.model || model,
+                                                        sources: Array.isArray(done.sources) ? done.sources : [],
+                                                        searchProvider: done.searchProvider || null,
+                                                    }
+                                                    : message
+                                            ),
+                                        }
+                                        : thread
+                                ),
+                            },
+                        };
+                    });
+                },
+                controller.signal,
+                imageAttachments
             );
-            appendMessageToThread(currentChatKey, threadId, {
-                id: uid('msg'),
-                role: 'assistant',
-                senderName: activeMember.name,
-                senderRole: activeMember.role,
-                memberId: activeMember.id,
-                content: reply,
-                model,
-                sources,
-                searchProvider,
-                createdAt: new Date().toISOString(),
-            });
+            if (!streamed) {
+                setThreadsStore((prev) => {
+                    const bucket = ensureBucket(prev, currentChatKey);
+                    return {
+                        ...prev,
+                        [currentChatKey]: {
+                            activeThreadId: threadId,
+                            threads: bucket.threads.map((thread) =>
+                                thread.id === threadId
+                                    ? {
+                                        ...thread,
+                                        messages: thread.messages.map((message) =>
+                                            message.id === placeholder.id
+                                                ? {
+                                                    ...message,
+                                                    content: reply,
+                                                    model,
+                                                    sources: Array.isArray(sources) ? sources : [],
+                                                    searchProvider: searchProvider || null,
+                                                }
+                                                : message
+                                        ),
+                                    }
+                                    : thread
+                            ),
+                        },
+                    };
+                });
+            }
         } catch (err) {
+            if (err?.name === 'AbortError') return;
             appendMessageToThread(currentChatKey, threadId, {
                 id: uid('msg'),
                 role: 'assistant',
@@ -928,21 +1145,92 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         }
     }
 
-    async function runTeamMemberTurn(targetMember, promptText, hopsDone, historySnapshot, threadId) {
+    async function runTeamMemberTurn(targetMember, promptText, hopsDone, historySnapshot, threadId, images = []) {
         if (!activeTeam || !targetMember) return;
         const teamChatKey = `team:${activeTeam.id}`;
         setLoading(true);
         setPendingHandoff(null);
 
+        const placeholder = {
+            id: uid('msg'),
+            role: 'assistant',
+            senderName: targetMember.name,
+            senderRole: targetMember.role,
+            memberId: targetMember.id,
+            content: '',
+            model: targetMember.model || 'Auto Fallback',
+            sources: [],
+            searchProvider: null,
+            createdAt: new Date().toISOString(),
+        };
+        appendMessageToThread(teamChatKey, threadId, placeholder);
+
+        abortControllerRef.current?.abort();
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
+
         try {
-            const { reply, model, sources, searchProvider } = await callMemberApi(
+            const { reply, model, sources, searchProvider, streamed } = await callMemberApi(
                 targetMember,
                 promptText,
-                historySnapshot
+                historySnapshot,
+                (delta) => {
+                    setThreadsStore((prev) => {
+                        const bucket = ensureBucket(prev, teamChatKey);
+                        return {
+                            ...prev,
+                            [teamChatKey]: {
+                                activeThreadId: threadId,
+                                threads: bucket.threads.map((thread) =>
+                                    thread.id === threadId
+                                        ? {
+                                            ...thread,
+                                            messages: thread.messages.map((message) =>
+                                                message.id === placeholder.id
+                                                    ? { ...message, content: `${message.content}${delta}` }
+                                                    : message
+                                            ),
+                                        }
+                                        : thread
+                                ),
+                            },
+                        };
+                    });
+                },
+                (done) => {
+                    setThreadsStore((prev) => {
+                        const bucket = ensureBucket(prev, teamChatKey);
+                        return {
+                            ...prev,
+                            [teamChatKey]: {
+                                activeThreadId: threadId,
+                                threads: bucket.threads.map((thread) =>
+                                    thread.id === threadId
+                                        ? {
+                                            ...thread,
+                                            messages: thread.messages.map((message) =>
+                                                message.id === placeholder.id
+                                                    ? {
+                                                        ...message,
+                                                        model: done.model || model,
+                                                        sources: Array.isArray(done.sources) ? done.sources : [],
+                                                        searchProvider: done.searchProvider || null,
+                                                    }
+                                                    : message
+                                            ),
+                                        }
+                                        : thread
+                                ),
+                            },
+                        };
+                    });
+                },
+                controller.signal,
+                images
             );
             const cleanReply = stripRelayHandoffTag(reply);
             const aiMsg = {
-                id: uid('msg'),
+                id: placeholder.id,
                 role: 'assistant',
                 senderName: targetMember.name,
                 senderRole: targetMember.role,
@@ -953,7 +1241,27 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                 searchProvider,
                 createdAt: new Date().toISOString(),
             };
-            appendMessageToThread(teamChatKey, threadId, aiMsg);
+            if (!streamed) {
+                setThreadsStore((prev) => {
+                    const bucket = ensureBucket(prev, teamChatKey);
+                    return {
+                        ...prev,
+                        [teamChatKey]: {
+                            activeThreadId: threadId,
+                            threads: bucket.threads.map((thread) =>
+                                thread.id === threadId
+                                    ? {
+                                        ...thread,
+                                        messages: thread.messages.map((message) =>
+                                            message.id === placeholder.id ? aiMsg : message
+                                        ),
+                                    }
+                                    : thread
+                            ),
+                        },
+                    };
+                });
+            }
 
             const explicitNextMember = parseRelayHandoff(reply, activeMembers);
             const alternatingNextMember = getNextMember(targetMember.id);
@@ -982,6 +1290,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                 });
             }
         } catch (err) {
+            if (err?.name === 'AbortError') return;
             appendMessageToThread(teamChatKey, threadId, {
                 id: uid('msg'),
                 role: 'assistant',
@@ -1001,7 +1310,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     async function handleSendTeamMessage(e) {
         e.preventDefault();
         const text = chatInput.trim();
-        if (!text || loading || !activeTeam || activeMembers.length === 0) return;
+        if ((!text && attachments.length === 0) || loading || !activeTeam || activeMembers.length === 0) return;
 
         const teamChatKey = `team:${activeTeam.id}`;
         const bucket = ensureBucket(threadsStore, teamChatKey);
@@ -1010,19 +1319,35 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
 
         const startMember =
             activeMembers.find((m) => m.id === selectedStartMemberId) || activeMembers[0];
+        const attachmentContext = buildAttachmentContext(attachments);
+        const imageAttachments = attachments
+            .filter((item) => item.kind === 'image')
+            .map((item) => ({ mimeType: item.mimeType, dataUrl: item.dataUrl }));
+        const promptText = [text || 'Please review the attached files and images.', attachmentContext].filter(Boolean).join('\n\n');
+        const attachmentNames = attachments.map((item) => item.name);
 
         const userMsg = {
             id: uid('msg'),
             role: 'user',
             senderName: 'You',
-            content: text,
+            content: promptText,
+            attachmentNames,
             createdAt: new Date().toISOString(),
         };
         const historySnapshot = [...baseHistory, userMsg];
         setChatInput('');
+        setAttachments([]);
+        setAttachmentNotice('');
         setPendingHandoff(null);
         appendMessageToThread(teamChatKey, threadId, userMsg);
-        await runTeamMemberTurn(startMember, text, 0, historySnapshot, threadId);
+        await runTeamMemberTurn(startMember, promptText, 0, historySnapshot, threadId, imageAttachments);
+    }
+
+    function handleStopResponse() {
+        abortControllerRef.current?.abort();
+        abortControllerRef.current = null;
+        setPendingHandoff(null);
+        setLoading(false);
     }
 
     async function handleApproveHandoff() {
@@ -1145,6 +1470,11 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                 </div>
 
                 <div style={{ ...styles.headerActions, ...(isMobile ? styles.headerActionsMobile : {}) }}>
+                    {activeTeam && (
+                        <button type="button" onClick={() => setShowTeamMemory(true)} style={styles.secondaryBtn}>
+                            Memory
+                        </button>
+                    )}
                     {(activeDept || activeTeam) && (
                         <button type="button" onClick={handleGoBack} style={styles.backBtn}>
                             ← Back
@@ -1878,6 +2208,15 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                                         <PencilIcon />
                                                     </button>
                                                 )}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handlePinTeamMessage(msg.content)}
+                                                    style={styles.messageActionBtn}
+                                                    title="Pin to team memory"
+                                                    aria-label="Pin to team memory"
+                                                >
+                                                    <PinIcon />
+                                                </button>
                                             </div>
                                         </div>
                                     ))
@@ -1970,10 +2309,50 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                             </div>
                         )}
 
+                        {(attachments.length > 0 || attachmentNotice) && (
+                            <div style={styles.attachmentsRow}>
+                                {attachments.map((item, index) => (
+                                    <button
+                                        key={`${item.name}-${index}`}
+                                        type="button"
+                                        onClick={() => setAttachments((current) => current.filter((_, i) => i !== index))}
+                                        style={styles.attachmentChip}
+                                        title={item.notice || `Remove ${item.name}`}
+                                    >
+                                        {item.name}{item.notice ? ' · truncated' : ''} ×
+                                    </button>
+                                ))}
+                                {attachmentNotice && <span style={styles.attachmentNotice}>{attachmentNotice}</span>}
+                            </div>
+                        )}
+
                         <form
                             onSubmit={isTeamRoom ? handleSendTeamMessage : handleSendMemberMessage}
                             style={styles.inputBar}
                         >
+                            <input
+                                ref={attachmentInputRef}
+                                type="file"
+                                accept=".pdf,.txt,.md,.csv,.png,.jpg,.jpeg,.webp"
+                                multiple
+                                onChange={(event) => {
+                                    handleAttachmentFiles(event.target.files);
+                                    event.target.value = '';
+                                }}
+                                style={{ display: 'none' }}
+                            />
+                            <button
+                                type="button"
+                                onClick={() => attachmentInputRef.current?.click()}
+                                disabled={loading}
+                                style={styles.attachBtn}
+                                title="Attach file or image"
+                                aria-label="Attach file or image"
+                            >
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                                    <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                                </svg>
+                            </button>
                             <textarea
                                 ref={chatInputRef}
                                 rows={1}
@@ -2003,16 +2382,30 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                 }}
                                 disabled={loading || (isTeamRoom && activeMembers.length === 0)}
                             />
-                            <button
-                                type="submit"
-                                disabled={loading || !chatInput.trim() || (isTeamRoom && activeMembers.length === 0)}
-                                style={styles.primaryBtn}
-                            >
-                                Send
-                            </button>
+                            {loading ? (
+                                <button type="button" onClick={handleStopResponse} style={styles.primaryBtn}>
+                                    Stop
+                                </button>
+                            ) : (
+                                <button
+                                    type="submit"
+                                    disabled={(!chatInput.trim() && attachments.length === 0) || (isTeamRoom && activeMembers.length === 0)}
+                                    style={styles.primaryBtn}
+                                >
+                                    Send
+                                </button>
+                            )}
                         </form>
                     </div>
                 </div>
+            )}
+            {showTeamMemory && activeTeam && (
+                <PinnedMemoryModal
+                    title={`${activeTeam.name} Team Memory`}
+                    items={teamMemory}
+                    onChange={setTeamMemory}
+                    onClose={() => setShowTeamMemory(false)}
+                />
             )}
         </section>
     );
@@ -2508,6 +2901,42 @@ const styles = {
     approvalText: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', fontSize: '13px', color: '#f4efe6' },
     approvalActions: { display: 'flex', gap: '8px' },
     inputBar: { display: 'flex', gap: '8px', padding: '12px', borderTop: '1px solid var(--line, rgba(232,224,210,0.12))', background: '#1a1512', flexShrink: 0 },
+    attachmentsRow: {
+        display: 'flex',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: '6px',
+        padding: '8px 12px',
+        borderTop: '1px solid var(--line, rgba(232,224,210,0.12))',
+        background: '#1a1512',
+    },
+    attachmentChip: {
+        maxWidth: '220px',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+        padding: '5px 8px',
+        borderRadius: '999px',
+        border: '1px solid rgba(201, 122, 64, 0.32)',
+        background: 'rgba(201, 122, 64, 0.10)',
+        color: 'var(--text, #ede6d8)',
+        fontSize: '11px',
+    },
+    attachmentNotice: {
+        color: 'var(--accent-warm, #c97a40)',
+        fontSize: '11px',
+    },
+    attachBtn: {
+        width: '44px',
+        minWidth: '44px',
+        height: '44px',
+        borderRadius: '12px',
+        border: '1px solid var(--line, rgba(232,224,210,0.14))',
+        background: 'transparent',
+        color: 'var(--muted, #a39787)',
+        display: 'grid',
+        placeItems: 'center',
+    },
     messageActionBtn: {
         width: '28px',
         height: '28px',

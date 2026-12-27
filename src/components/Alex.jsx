@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../supabaseClient';
 import { copyText } from '../utils/clipboard';
+import { createSseReader } from '../utils/streamChat';
+import { buildPinnedContext, loadPinnedMemory, savePinnedMemory, createPinnedMemory } from '../utils/pinnedMemory';
+import { readTextFile, extractPdfText, resizeImageFile, buildAttachmentContext } from '../utils/attachments';
+import PinnedMemoryModal from './PinnedMemoryModal';
 import CodeBlock from './CodeBlock';
 
 const STORAGE_KEY = 'alexlife.alex.chats.v1';
+const DAILY_MEMORY_KEY = 'alexlife.memory.daily.v1';
 
 function CopyIcon({ checked = false }) {
   return checked ? (
@@ -23,6 +28,15 @@ function PencilIcon() {
     <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
       <path d="M12 20h9" />
       <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z" />
+    </svg>
+  );
+}
+
+function PinIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path d="M12 17v5" />
+      <path d="M5 3h14l-2 6v3l3 3H4l3-3V9Z" />
     </svg>
   );
 }
@@ -227,8 +241,14 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
   const [editingMessageKey, setEditingMessageKey] = useState('');
   const [editDraft, setEditDraft] = useState('');
   const [hoveredMessageKey, setHoveredMessageKey] = useState('');
+  const [showMemory, setShowMemory] = useState(false);
+  const [pinnedMemory, setPinnedMemory] = useState(() => loadPinnedMemory(DAILY_MEMORY_KEY));
+  const [attachments, setAttachments] = useState([]);
+  const [attachmentNotice, setAttachmentNotice] = useState('');
   const bottomRef = useRef(null);
   const textareaRef = useRef(null);
+  const attachmentInputRef = useRef(null);
+  const abortControllerRef = useRef(null);
 
   const activeChat = chats.find((c) => c.id === activeChatId) ?? chats[0];
 
@@ -245,6 +265,10 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
+
+  useEffect(() => {
+    savePinnedMemory(DAILY_MEMORY_KEY, pinnedMemory);
+  }, [pinnedMemory]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -411,13 +435,55 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
     window.setTimeout(() => setCopiedMessageKey((current) => current === messageKey ? '' : current), 1500);
   }
 
+  function handlePinMessage(content) {
+    const text = content?.trim();
+    if (!text) return;
+    setPinnedMemory((current) => [...current, createPinnedMemory(text)]);
+  }
+
+  async function handleAttachmentFiles(files) {
+    const selected = Array.from(files || []);
+    for (const file of selected) {
+      const lowerName = file.name.toLowerCase();
+      try {
+        if (/\.(txt|md|csv)$/.test(lowerName)) {
+          const text = await readTextFile(file);
+          setAttachments((current) => [
+            ...current,
+            { kind: 'text', name: file.name, mimeType: file.type || 'text/plain', text: text.slice(0, 25000), notice: text.length > 25000 ? 'Text truncated to 25,000 characters.' : '' },
+          ]);
+        } else if (lowerName.endsWith('.pdf')) {
+          const result = await extractPdfText(file);
+          setAttachments((current) => [
+            ...current,
+            { kind: 'text', name: file.name, mimeType: 'application/pdf', text: result.text, notice: result.notice },
+          ]);
+          if (result.notice) setAttachmentNotice(result.notice);
+        } else if (/^image\/(png|jpeg|webp)$/.test(file.type) || /\.(png|jpg|jpeg|webp)$/.test(lowerName)) {
+          const result = await resizeImageFile(file);
+          setAttachments((current) => [
+            ...current,
+            { kind: 'image', name: file.name, mimeType: result.mimeType, dataUrl: result.dataUrl },
+          ]);
+        }
+      } catch (err) {
+        setAttachmentNotice(err?.message || `Could not read ${file.name}.`);
+      }
+    }
+  }
+
   async function sendText(text, baseChat = activeChat) {
     text = text.trim();
-    if (!text || loading || !baseChat) return;
+    if ((!text && attachments.length === 0) || loading || !baseChat) return;
+    const attachmentContext = buildAttachmentContext(attachments);
+    const imageAttachments = attachments.filter((item) => item.kind === 'image');
+    const visibleAttachments = attachments.map((item) => item.name);
+    const combinedText = [text || 'Please review the attached files and images.', attachmentContext].filter(Boolean).join('\n\n');
 
     const userMsg = {
       role: 'user',
-      content: text,
+      content: combinedText,
+      attachmentNames: visibleAttachments,
       createdAt: new Date().toISOString(),
     };
     const updatedMessages = [...baseChat.messages, userMsg];
@@ -436,8 +502,10 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
     };
 
     setInput('');
+    setAttachments([]);
+    setAttachmentNotice('');
     setLoading(true);
-    setChats((prev) => prev.map((c) => (c.id === activeChat.id ? pendingChat : c)));
+    setChats((prev) => prev.map((c) => (c.id === baseChat.id ? pendingChat : c)));
     syncChatToSupabase(pendingChat);
 
     try {
@@ -451,15 +519,75 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
         throw new Error('Your session has expired. Please sign in again.');
       }
 
+      const streamingMessage = {
+        role: 'assistant',
+        content: '',
+        model: 'Auto Fallback',
+        sources: [],
+        searchProvider: null,
+        createdAt: new Date().toISOString(),
+      };
+      const streamingChat = {
+        ...pendingChat,
+        messages: [...updatedMessages, streamingMessage],
+      };
+      setChats((prev) => prev.map((chat) => chat.id === baseChat.id ? streamingChat : chat));
+
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${accessToken}`,
         },
-        body: JSON.stringify({ messages: payload, webSearch: true }),
+        body: JSON.stringify({
+          messages: payload,
+          webSearch: true,
+          stream: true,
+          systemPrompt: buildPinnedContext(pinnedMemory) || undefined,
+          images: imageAttachments.map((item) => ({ mimeType: item.mimeType, dataUrl: item.dataUrl })),
+        }),
+        signal: controller.signal,
       });
 
+      const readSse = createSseReader(
+        (delta) => {
+          setChats((prev) => prev.map((chat) => {
+            if (chat.id !== baseChat.id) return chat;
+            const messages = [...chat.messages];
+            const last = messages[messages.length - 1];
+            if (last?.role === 'assistant') {
+              messages[messages.length - 1] = { ...last, content: `${last.content}${delta}` };
+            }
+            return { ...chat, messages };
+          }));
+        },
+        (done) => {
+          setActiveModel(done.model || 'Auto Fallback');
+          setChats((prev) => prev.map((chat) => {
+            if (chat.id !== baseChat.id) return chat;
+            const messages = [...chat.messages];
+            const last = messages[messages.length - 1];
+            if (last?.role === 'assistant') {
+              messages[messages.length - 1] = {
+                ...last,
+                model: done.model || 'Auto Fallback',
+                sources: Array.isArray(done.sources) ? done.sources : [],
+                searchProvider: done.searchProvider || null,
+              };
+            }
+            const finalChat = { ...chat, updatedAt: Date.now(), messages };
+            syncChatToSupabase(finalChat);
+            return finalChat;
+          }));
+        }
+      );
+      const streamed = await readSse(res);
+
+      if (streamed) return;
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
@@ -477,7 +605,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
             },
           ],
         };
-        setChats((prev) => prev.map((c) => (c.id === activeChat.id ? errChat : c)));
+        setChats((prev) => prev.map((c) => (c.id === baseChat.id ? errChat : c)));
         syncChatToSupabase(errChat);
         return;
       }
@@ -501,9 +629,10 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
           },
         ],
       };
-      setChats((prev) => prev.map((c) => (c.id === activeChat.id ? finalChat : c)));
+      setChats((prev) => prev.map((c) => (c.id === baseChat.id ? finalChat : c)));
       syncChatToSupabase(finalChat);
     } catch (err) {
+      if (err?.name === 'AbortError') return;
       const netErrChat = {
         ...pendingChat,
         updatedAt: Date.now(),
@@ -518,7 +647,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
           },
         ],
       };
-      setChats((prev) => prev.map((c) => (c.id === activeChat.id ? netErrChat : c)));
+      setChats((prev) => prev.map((c) => (c.id === baseChat.id ? netErrChat : c)));
     } finally {
       setLoading(false);
     }
@@ -527,6 +656,12 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
   async function sendMessage(e) {
     e?.preventDefault();
     await sendText(input);
+  }
+
+  function handleStopResponse() {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    setLoading(false);
   }
 
   async function saveEditedMessage(messageIndex) {
@@ -584,13 +719,18 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
               <h2 style={styles.title}>Alex</h2>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowHistory((s) => !s)}
-              style={styles.historyToggleBtn}
-            >
-              {showHistory ? 'Hide History' : 'History'}
-            </button>
+            <div style={{ display: 'flex', gap: '6px' }}>
+              <button type="button" onClick={() => setShowMemory(true)} style={styles.historyToggleBtn}>
+                Memory
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowHistory((s) => !s)}
+                style={styles.historyToggleBtn}
+              >
+                {showHistory ? 'Hide History' : 'History'}
+              </button>
+            </div>
           </div>
           <div style={styles.pillsRow}>
             {models.map((m) => {
@@ -741,6 +881,15 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
                     <PencilIcon />
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => handlePinMessage(msg.content)}
+                  style={styles.messageActionBtn}
+                  title="Pin to memory"
+                  aria-label="Pin to memory"
+                >
+                  <PinIcon />
+                </button>
               </div>
             </div>
           ))}
@@ -752,7 +901,47 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
           <div ref={bottomRef} />
         </div>
 
+        {(attachments.length > 0 || attachmentNotice) && (
+          <div style={styles.attachmentsRow}>
+            {attachments.map((item, index) => (
+              <button
+                key={`${item.name}-${index}`}
+                type="button"
+                onClick={() => setAttachments((current) => current.filter((_, i) => i !== index))}
+                style={styles.attachmentChip}
+                title={item.notice || `Remove ${item.name}`}
+              >
+                {item.name}{item.notice ? ' · truncated' : ''} ×
+              </button>
+            ))}
+            {attachmentNotice && <span style={styles.attachmentNotice}>{attachmentNotice}</span>}
+          </div>
+        )}
+
         <form onSubmit={sendMessage} style={styles.inputBar}>
+          <input
+            ref={attachmentInputRef}
+            type="file"
+            accept=".pdf,.txt,.md,.csv,.png,.jpg,.jpeg,.webp"
+            multiple
+            onChange={(event) => {
+              handleAttachmentFiles(event.target.files);
+              event.target.value = '';
+            }}
+            style={{ display: 'none' }}
+          />
+          <button
+            type="button"
+            onClick={() => attachmentInputRef.current?.click()}
+            disabled={loading}
+            style={styles.attachBtn}
+            title="Attach file or image"
+            aria-label="Attach file or image"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+            </svg>
+          </button>
           <textarea
             ref={textareaRef}
             rows={1}
@@ -777,11 +966,26 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
             disabled={loading}
           />
 
-          <button type="submit" disabled={loading || !input.trim()} style={styles.sendBtn}>
-            Send
-          </button>
+          {loading ? (
+            <button type="button" onClick={handleStopResponse} style={styles.sendBtn}>
+              Stop
+            </button>
+          ) : (
+            <button type="submit" disabled={!input.trim() && attachments.length === 0} style={styles.sendBtn}>
+              Send
+            </button>
+          )}
         </form>
       </section>
+
+      {showMemory && (
+        <PinnedMemoryModal
+          title="Daily Alex Memory"
+          items={pinnedMemory}
+          onChange={setPinnedMemory}
+          onClose={() => setShowMemory(false)}
+        />
+      )}
 
       {/* Mobile backdrop */}
       {isMobile && showHistory && (
@@ -945,6 +1149,42 @@ const styles = {
     padding: '12px',
     borderTop: '1px solid var(--line, rgba(232, 224, 210, 0.12))',
     background: '#1a1512',
+  },
+  attachmentsRow: {
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: '6px',
+    padding: '8px 12px',
+    borderTop: '1px solid var(--line, rgba(232, 224, 210, 0.12))',
+    background: '#1a1512',
+  },
+  attachmentChip: {
+    maxWidth: '220px',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    padding: '5px 8px',
+    borderRadius: '999px',
+    border: '1px solid rgba(201, 122, 64, 0.32)',
+    background: 'rgba(201, 122, 64, 0.10)',
+    color: 'var(--text, #ede6d8)',
+    fontSize: '11px',
+  },
+  attachmentNotice: {
+    color: 'var(--accent-warm, #c97a40)',
+    fontSize: '11px',
+  },
+  attachBtn: {
+    width: '44px',
+    minWidth: '44px',
+    height: '44px',
+    borderRadius: '12px',
+    border: '1px solid var(--line, rgba(232, 224, 210, 0.14))',
+    background: 'transparent',
+    color: 'var(--muted, #a39787)',
+    display: 'grid',
+    placeItems: 'center',
   },
   input: {
     flex: 1,
