@@ -45,6 +45,9 @@ const MODEL_CHAIN = [
   },
 ];
 
+const MAX_SEARCH_QUERIES = 12;
+const MAX_SEARCH_SOURCES = 20;
+
 function getCreativityInstruction(creativity) {
   const score = Number.isFinite(Number(creativity))
     ? Math.min(10, Math.max(0, Number(creativity)))
@@ -105,12 +108,52 @@ function shouldSearch(text, prevUserText = '') {
   return false;
 }
 
+function estimateQueryBudget(text) {
+  const q = (text || '').trim();
+  const lower = q.toLowerCase();
+
+  // Single-fact / quick checks
+  if (/\b(weather|mrt|alert|time|date|price of|who is|what is)\b/.test(lower) && q.length < 90) {
+    return 1;
+  }
+
+  // Count explicit list items / BOM rows / numbered items / pipe-separated specs
+  const lines = q.split(/\r?\n/).filter((l) => l.trim().length > 2);
+  const bulletCount = (q.match(/(?:^|\n)\s*(?:[-*•]|\d+[.)])\s+/g) || []).length;
+  const pipeRows = (q.match(/\|[^|\n]+\|/g) || []).length;
+  const itemSignal = Math.max(lines.length > 2 ? lines.length : 0, bulletCount, pipeRows);
+
+  if (itemSignal >= 8) return MAX_SEARCH_QUERIES;
+  if (itemSignal >= 4) return Math.min(MAX_SEARCH_QUERIES, itemSignal + 1);
+  if (/\b(vs|versus|compare|comparison|alternatives?|options?|bom|materials?)\b/.test(lower)) {
+    return 4;
+  }
+  return 2;
+}
+
+function dedupeQueries(queries, maxCount = MAX_SEARCH_QUERIES) {
+  const out = [];
+  const seen = new Set();
+
+  for (const raw of queries || []) {
+    const clean = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase().replace(/[^a-z0-9\s]/g, '');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= maxCount) break;
+  }
+  return out;
+}
+
 async function planSearch(chatMessages, searchModeOverride = 'auto') {
   const recent = chatMessages.slice(-6);
   const latestUser =
     [...chatMessages].reverse().find((m) => m.role === 'user')?.content?.trim() || '';
   if (!latestUser) return { mode: 'general', queries: [] };
 
+  const budget = estimateQueryBudget(latestUser);
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return {
@@ -124,15 +167,19 @@ async function planSearch(chatMessages, searchModeOverride = 'auto') {
     .join('\n\n');
 
   const plannerPrompt = [
-    'You are a search router and query planner.',
-    'Decide the best search mode AND generate 1 to 8 short standalone search queries.',
+    'You are a smart, quota-aware search router and query planner.',
+    `Decide the best search mode AND generate between 1 and ${budget} standalone search queries (strictly capped at ${MAX_SEARCH_QUERIES}).`,
     'Modes:',
     '- "shopping": buying products, prices, Shopee/Lazada/Amazon links, suppliers, BOM costs.',
     '- "general": facts, guides, news, specs, software docs, research.',
-    'Rules:',
+    'Smart budget rules:',
+    '- Simple single question (weather, one news item, one product): 1 query.',
+    '- Comparison or 2-3 items: 2 to 4 queries.',
+    '- Multi-item list or BOM: 1 concise query per DISTINCT item, up to the budget. Skip trivial/non-purchasable items or combine tiny accessories if needed.',
+    '- Never pad with duplicate or near-identical rewrites.',
+    '- For shopping queries in Singapore, include "Singapore" in the query text instead of using unsupported country codes.',
     '- Resolve references like "those items" or "BOM" from the conversation.',
-    '- If multiple items are asked for, create one query per item (up to 8).',
-    '- Return ONLY valid JSON: {"mode":"shopping","queries":["query 1","query 2"]}',
+    '- Return ONLY valid JSON: {"mode":"shopping","queries":["query 1"]}',
     '',
     transcript,
   ].join('\n');
@@ -157,9 +204,7 @@ async function planSearch(chatMessages, searchModeOverride = 'auto') {
     const parsed = JSON.parse(jsonMatch[0]);
     const detectedMode = parsed.mode === 'shopping' ? 'shopping' : 'general';
     const mode = searchModeOverride !== 'auto' ? searchModeOverride : detectedMode;
-    const queries = Array.isArray(parsed.queries)
-      ? parsed.queries.map((q) => String(q).trim()).filter(Boolean).slice(0, 8)
-      : [latestUser];
+    const queries = dedupeQueries(parsed.queries, budget);
 
     return { mode, queries: queries.length > 0 ? queries : [latestUser] };
   } catch {
@@ -336,7 +381,6 @@ const SEARCH_CHAINS = {
   ],
 };
 
-
 async function runSingleQuery(query, chain) {
   for (const provider of chain) {
     try {
@@ -353,9 +397,10 @@ async function runSingleQuery(query, chain) {
 }
 
 async function searchWeb(queries, mode = 'general') {
-  const validQueries = (Array.isArray(queries) ? queries : [queries])
-    .filter(Boolean)
-    .slice(0, 8);
+  const validQueries = dedupeQueries(
+    Array.isArray(queries) ? queries : [queries],
+    MAX_SEARCH_QUERIES
+  );
   if (validQueries.length === 0) return { sources: [], searchProvider: null };
 
   const chain = SEARCH_CHAINS[mode] || SEARCH_CHAINS.general;
@@ -382,9 +427,8 @@ async function searchWeb(queries, mode = 'general') {
     }
   }
 
-
   return {
-    sources: allSources.slice(0, 14),
+    sources: allSources.slice(0, MAX_SEARCH_SOURCES),
     searchProvider: [...providersUsed].join('+') || null,
   };
 }
