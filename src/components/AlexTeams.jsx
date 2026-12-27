@@ -2787,7 +2787,7 @@ const styles = {
         textAlign: 'left',
         padding: '10px 12px',
         borderRadius: '10px',
-        border: '1px solid rgba(232, 224, 210, 0.10)',
+        border: '1px solid transparent',
         background: 'transparent',
         color: '#c7bcab',
         cursor: 'pointer',
@@ -2796,6 +2796,7 @@ const styles = {
         boxShadow: 'none',
         transition: 'border-color 0.16s ease, background 0.16s ease, color 0.16s ease',
     },
+
     rosterLabel: {
         fontSize: '10px',
         fontWeight: 700,
@@ -2833,16 +2834,17 @@ const styles = {
         width: 'auto',
         padding: '6px 11px',
         borderRadius: '999px',
-        border: '1px solid rgba(232, 224, 210, 0.14)',
+        border: '1px solid transparent', 
         outline: 'none',
         boxShadow: 'none',
     },
     rosterItemActive: {
-        borderColor: 'rgba(201, 122, 64, 0.65)',
+        border: '1px solid rgba(201, 122, 64, 0.65)',
         background: 'rgba(201, 122, 64, 0.22)',
         color: '#f4efe6',
         boxShadow: 'inset 0 0 0 1px rgba(201, 122, 64, 0.25)',
     },
+
     rosterName: { fontSize: '13px', fontWeight: 700, whiteSpace: 'nowrap' },
     rosterSub: { fontSize: '11px', color: 'var(--muted, #a39787)', marginTop: '2px', whiteSpace: 'nowrap' },
     rosterEmpty: { fontSize: '12px', color: 'var(--muted, #8c8070)', padding: '8px', whiteSpace: 'nowrap' },
