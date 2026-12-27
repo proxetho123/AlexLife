@@ -213,7 +213,19 @@ async function searchBrave(query) {
     return [];
   }
 
-  const url = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&country=SG&count=5`;
+  const cleanQuery = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+  if (!cleanQuery) return [];
+
+  const params = new URLSearchParams({
+    q: cleanQuery,
+    count: '5',
+  });
+  // Optional: only bias to SG if the query isn't explicitly for another city
+  if (!/\bjakarta\b/i.test(cleanQuery)) {
+    params.set('country', 'SG');
+  }
+
+  const url = `https://api.search.brave.com/res/v1/web/search?${params.toString()}`;
   const res = await fetch(url, {
     headers: {
       Accept: 'application/json',
@@ -222,7 +234,8 @@ async function searchBrave(query) {
   });
 
   if (!res.ok) {
-    console.warn(`Brave search failed: ${res.status} ${res.statusText} for "${query}"`);
+    const errBody = await res.text().catch(() => '');
+    console.warn(`Brave search failed: ${res.status} for "${cleanQuery}" — ${errBody.slice(0, 300)}`);
     return [];
   }
 
