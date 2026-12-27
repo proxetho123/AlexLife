@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../supabaseClient';
+import { copyText } from '../utils/clipboard';
 
 const STORAGE_KEY = 'alexlife.alex.chats.v1';
 
@@ -149,6 +150,9 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
   const [activeModel, setActiveModel] = useState('Auto Fallback');
   const [isMobile, setIsMobile] = useState(() => window.innerWidth <= 760);
   const [showHistory, setShowHistory] = useState(() => window.innerWidth > 760);
+  const [copiedMessageKey, setCopiedMessageKey] = useState('');
+  const [editingMessageKey, setEditingMessageKey] = useState('');
+  const [editDraft, setEditDraft] = useState('');
   const bottomRef = useRef(null);
   const textareaRef = useRef(null);
 
@@ -327,18 +331,33 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
     });
   }
 
-  async function sendMessage(e) {
-    e.preventDefault();
-    const text = input.trim();
-    if (!text || loading || !activeChat) return;
+  async function handleCopyMessage(messageKey, content) {
+    await copyText(content);
+    setCopiedMessageKey(messageKey);
+    window.setTimeout(() => setCopiedMessageKey((current) => current === messageKey ? '' : current), 1500);
+  }
+
+  async function handlePasteInput() {
+    try {
+      const pasted = navigator.clipboard?.readText ? await navigator.clipboard.readText() : '';
+      if (pasted) setInput((current) => `${current}${current && !/\s$/.test(current) ? ' ' : ''}${pasted}`);
+      textareaRef.current?.focus();
+    } catch {
+      textareaRef.current?.focus();
+    }
+  }
+
+  async function sendText(text, baseChat = activeChat) {
+    text = text.trim();
+    if (!text || loading || !baseChat) return;
 
     const userMsg = {
       role: 'user',
       content: text,
       createdAt: new Date().toISOString(),
     };
-    const updatedMessages = [...activeChat.messages, userMsg];
-    const isFirstUserMsg = activeChat.title === 'New chat';
+    const updatedMessages = [...baseChat.messages, userMsg];
+    const isFirstUserMsg = baseChat.title === 'New chat';
     const nextTitle = isFirstUserMsg
       ? text.length > 32
         ? `${text.slice(0, 32)}…`
@@ -346,7 +365,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
       : activeChat.title;
 
     const pendingChat = {
-      ...activeChat,
+      ...baseChat,
       title: nextTitle,
       updatedAt: Date.now(),
       messages: updatedMessages,
@@ -441,6 +460,25 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
     }
   }
 
+  async function sendMessage(e) {
+    e?.preventDefault();
+    await sendText(input);
+  }
+
+  async function saveEditedMessage(messageIndex) {
+    const editedText = editDraft.trim();
+    if (!editedText || !activeChat) return;
+
+    const truncatedMessages = activeChat.messages.slice(0, messageIndex);
+    const editedChat = {
+      ...activeChat,
+      messages: truncatedMessages,
+    };
+    setEditingMessageKey('');
+    setEditDraft('');
+    await sendText(editedText, editedChat);
+  }
+
   return (
     <div
       style={{
@@ -529,7 +567,40 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
                 ...(msg.role === 'user' ? styles.userBubble : styles.aiBubble),
               }}
             >
-              <FormattedMessage content={msg.content} />
+              {editingMessageKey === String(i) && msg.role === 'user' ? (
+                <div>
+                  <textarea
+                    value={editDraft}
+                    onChange={(e) => setEditDraft(e.target.value)}
+                    style={{
+                      ...styles.input,
+                      width: 'min(520px, 70vw)',
+                      minHeight: '72px',
+                      resize: 'vertical',
+                      marginBottom: '8px',
+                    }}
+                  />
+                  <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
+                    <button
+                      type="button"
+                      onClick={() => { setEditingMessageKey(''); setEditDraft(''); }}
+                      style={styles.messageActionBtn}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => saveEditedMessage(i)}
+                      disabled={!editDraft.trim()}
+                      style={styles.sendBtnCompact}
+                    >
+                      Save &amp; Send
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <FormattedMessage content={msg.content} />
+              )}
               {msg.role === 'assistant' && msg.sources?.length > 0 && (
                 <details style={{ marginTop: '8px', fontSize: '12px', color: 'var(--muted, #a39787)' }}>
                   <summary style={{ cursor: 'pointer', userSelect: 'none' }}>
@@ -565,6 +636,24 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
                   )}
                 </div>
               ) : null}
+              <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', marginTop: '6px' }}>
+                <button
+                  type="button"
+                  onClick={() => handleCopyMessage(String(i), msg.content)}
+                  style={styles.messageActionBtn}
+                >
+                  {copiedMessageKey === String(i) ? 'Copied!' : 'Copy'}
+                </button>
+                {msg.role === 'user' && (
+                  <button
+                    type="button"
+                    onClick={() => { setEditingMessageKey(String(i)); setEditDraft(msg.content); }}
+                    style={styles.messageActionBtn}
+                  >
+                    Edit
+                  </button>
+                )}
+              </div>
             </div>
           ))}
           {loading && (
@@ -600,6 +689,9 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
             disabled={loading}
           />
 
+          <button type="button" onClick={handlePasteInput} disabled={loading} style={styles.messageActionBtn}>
+            Paste
+          </button>
           <button type="submit" disabled={loading || !input.trim()} style={styles.sendBtn}>
             Send
           </button>
@@ -789,6 +881,25 @@ const styles = {
     fontWeight: 600,
     cursor: 'pointer',
     flexShrink: 0,
+  },
+  sendBtnCompact: {
+    padding: '6px 10px',
+    borderRadius: '8px',
+    border: '1px solid rgba(201, 122, 64, 0.35)',
+    background: 'var(--accent-warm, #c97a40)',
+    color: '#16120f',
+    fontSize: '11px',
+    fontWeight: 700,
+    cursor: 'pointer',
+  },
+  messageActionBtn: {
+    padding: '5px 8px',
+    borderRadius: '7px',
+    border: '1px solid rgba(232, 224, 210, 0.14)',
+    background: 'rgba(232, 224, 210, 0.06)',
+    color: 'var(--text, #ede6d8)',
+    fontSize: '11px',
+    cursor: 'pointer',
   },
   backdrop: {
     position: 'fixed',

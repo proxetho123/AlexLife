@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../supabaseClient';
+import { copyText } from '../utils/clipboard';
 
 const TEAMS_KEY = 'alexlife.teams.v1';
 const LEGACY_CHATS_KEY = 'alexlife.teams.chats.v1';
@@ -246,6 +247,9 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     const maxRelayHopsRef = useRef(3);
     const [loading, setLoading] = useState(false);
     const [pendingHandoff, setPendingHandoff] = useState(null);
+    const [copiedMessageId, setCopiedMessageId] = useState('');
+    const [editingMessageId, setEditingMessageId] = useState('');
+    const [editDraft, setEditDraft] = useState('');
     const bottomRef = useRef(null);
     const chatInputRef = useRef(null);
 
@@ -395,6 +399,110 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                 [roomKey]: { activeThreadId: targetId, threads: updatedThreads },
             };
         });
+    }
+
+    async function handleCopyMessage(messageId, content) {
+        await copyText(content);
+        setCopiedMessageId(messageId);
+        window.setTimeout(
+            () => setCopiedMessageId((current) => current === messageId ? '' : current),
+            1500
+        );
+    }
+
+    async function handlePasteInput() {
+        try {
+            const pasted = navigator.clipboard?.readText ? await navigator.clipboard.readText() : '';
+            if (pasted) {
+                setChatInput((current) =>
+                    `${current}${current && !/\s$/.test(current) ? ' ' : ''}${pasted}`
+                );
+            }
+            chatInputRef.current?.focus();
+        } catch {
+            chatInputRef.current?.focus();
+        }
+    }
+
+    async function saveEditedMessage(msg) {
+        const editedText = editDraft.trim();
+        if (!editedText || !currentChatKey || !activeThread || loading) return;
+
+        const messageIndex = activeThread.messages.findIndex((item) => item.id === msg.id);
+        if (messageIndex < 0) return;
+
+        const truncatedMessages = activeThread.messages.slice(0, messageIndex);
+        const editedUserMessage = {
+            id: uid('msg'),
+            role: 'user',
+            senderName: 'You',
+            content: editedText,
+            createdAt: new Date().toISOString(),
+        };
+        const historySnapshot = [...truncatedMessages, editedUserMessage];
+        setPendingHandoff(null);
+        setEditingMessageId('');
+        setEditDraft('');
+        setThreadsStore((prev) => {
+            const bucket = ensureBucket(prev, currentChatKey);
+            return {
+                ...prev,
+                [currentChatKey]: {
+                    activeThreadId: activeThread.id,
+                    threads: bucket.threads.map((thread) =>
+                        thread.id === activeThread.id
+                            ? {
+                                ...thread,
+                                updatedAt: new Date().toISOString(),
+                                messages: [...truncatedMessages, editedUserMessage],
+                            }
+                            : thread
+                    ),
+                },
+            };
+        });
+
+        if (isTeamRoom) {
+            if (!activeTeam || activeMembers.length === 0) return;
+            const startMember =
+                activeMembers.find((member) => member.id === selectedStartMemberId) ||
+                activeMembers[0];
+            await runTeamMemberTurn(startMember, editedText, 0, historySnapshot, activeThread.id);
+        } else if (activeMember) {
+            setLoading(true);
+            try {
+                const { reply, model, sources, searchProvider } = await callMemberApi(
+                    activeMember,
+                    editedText,
+                    historySnapshot
+                );
+                appendMessageToThread(currentChatKey, activeThread.id, {
+                    id: uid('msg'),
+                    role: 'assistant',
+                    senderName: activeMember.name,
+                    senderRole: activeMember.role,
+                    memberId: activeMember.id,
+                    content: reply,
+                    model,
+                    sources,
+                    searchProvider,
+                    createdAt: new Date().toISOString(),
+                });
+            } catch (err) {
+                appendMessageToThread(currentChatKey, activeThread.id, {
+                    id: uid('msg'),
+                    role: 'assistant',
+                    senderName: activeMember.name,
+                    senderRole: 'Error',
+                    content: `Error: ${err.message}`,
+                    model: 'Unavailable',
+                    sources: [],
+                    createdAt: new Date().toISOString(),
+                });
+            } finally {
+                setLoading(false);
+            }
+        }
     }
 
     function handleClearActiveThread() {
@@ -1379,7 +1487,40 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                                     {msg.senderRole && <span style={styles.senderRole}>· {msg.senderRole}</span>}
                                                 </div>
                                             )}
-                                            <div style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>
+                                            {editingMessageId === msg.id && msg.role === 'user' ? (
+                                                <div>
+                                                    <textarea
+                                                        value={editDraft}
+                                                        onChange={(e) => setEditDraft(e.target.value)}
+                                                        style={{
+                                                            ...styles.chatInput,
+                                                            width: 'min(520px, 68vw)',
+                                                            minHeight: '72px',
+                                                            resize: 'vertical',
+                                                            marginBottom: '8px',
+                                                        }}
+                                                    />
+                                                    <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => { setEditingMessageId(''); setEditDraft(''); }}
+                                                            style={styles.messageActionBtn}
+                                                        >
+                                                            Cancel
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => saveEditedMessage(msg)}
+                                                            disabled={!editDraft.trim()}
+                                                            style={styles.primaryBtn}
+                                                        >
+                                                            Save &amp; Send
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <div style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>
+                                            )}
                                             {msg.role !== 'user' && msg.sources?.length > 0 && (
                                                 <details style={{ marginTop: '8px', fontSize: '12px', color: 'var(--muted, #a39787)' }}>
                                                     <summary style={{ cursor: 'pointer', userSelect: 'none' }}>
@@ -1404,6 +1545,24 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                             <div className="msg-meta">
                                                 {msg.model && <span>{msg.model} · </span>}
                                                 <span>{formatTime(msg.createdAt)}</span>
+                                            </div>
+                                            <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', marginTop: '6px' }}>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleCopyMessage(msg.id, msg.content)}
+                                                    style={styles.messageActionBtn}
+                                                >
+                                                    {copiedMessageId === msg.id ? 'Copied!' : 'Copy'}
+                                                </button>
+                                                {msg.role === 'user' && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => { setEditingMessageId(msg.id); setEditDraft(msg.content); }}
+                                                        style={styles.messageActionBtn}
+                                                    >
+                                                        Edit
+                                                    </button>
+                                                )}
                                             </div>
                                         </div>
                                     ))
@@ -1529,6 +1688,14 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                 }}
                                 disabled={loading || (isTeamRoom && activeMembers.length === 0)}
                             />
+                            <button
+                                type="button"
+                                onClick={handlePasteInput}
+                                disabled={loading}
+                                style={styles.messageActionBtn}
+                            >
+                                Paste
+                            </button>
                             <button
                                 type="submit"
                                 disabled={loading || !chatInput.trim() || (isTeamRoom && activeMembers.length === 0)}
@@ -1968,6 +2135,16 @@ const styles = {
     approvalText: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', fontSize: '13px', color: '#f4efe6' },
     approvalActions: { display: 'flex', gap: '8px' },
     inputBar: { display: 'flex', gap: '8px', padding: '12px', borderTop: '1px solid var(--line, rgba(232,224,210,0.12))', background: '#1a1512', flexShrink: 0 },
+    messageActionBtn: {
+        padding: '5px 8px',
+        borderRadius: '7px',
+        border: '1px solid rgba(232, 224, 210, 0.14)',
+        background: 'rgba(232, 224, 210, 0.06)',
+        color: 'var(--text, #ede6d8)',
+        fontSize: '11px',
+        cursor: 'pointer',
+        flexShrink: 0,
+    },
     chatInput: {
         flex: 1,
         minWidth: 0,
