@@ -296,6 +296,19 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     }, [maxRelayHops]);
 
     useEffect(() => {
+        if (!showDeptForm && !showTeamForm && !showMemberForm) return;
+        const handleEscape = (e) => {
+            if (e.key !== 'Escape') return;
+            setShowDeptForm(false);
+            setShowTeamForm(false);
+            setEditingMemberId(null);
+            setShowMemberForm(false);
+        };
+        document.addEventListener('keydown', handleEscape);
+        return () => document.removeEventListener('keydown', handleEscape);
+    }, [showDeptForm, showTeamForm, showMemberForm]);
+
+    useEffect(() => {
         try {
             localStorage.setItem(TEAMS_KEY, JSON.stringify(departments));
         } catch {
@@ -1127,24 +1140,55 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             {!activeDept && (
                 <>
                     {showDeptForm && (
-                        <form onSubmit={handleCreateDept} style={styles.formCard}>
-                            <input
-                                type="text"
-                                placeholder="Department name (e.g. Restaurant Department)"
-                                value={deptName}
-                                onChange={(e) => setDeptName(e.target.value)}
-                                style={styles.input}
-                                required
-                            />
-                            <input
-                                type="text"
-                                placeholder="Short description"
-                                value={deptDesc}
-                                onChange={(e) => setDeptDesc(e.target.value)}
-                                style={styles.input}
-                            />
-                            <button type="submit" style={styles.saveBtn}>Save Department</button>
-                        </form>
+                        <div
+                            role="presentation"
+                            onMouseDown={(e) => {
+                                if (e.target === e.currentTarget) setShowDeptForm(false);
+                            }}
+                            style={styles.memberModalBackdrop}
+                        >
+                            <form
+                                onSubmit={handleCreateDept}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                style={styles.memberModalCard}
+                            >
+                                <div style={styles.memberModalHeader}>
+                                    <h2 style={styles.memberModalTitle}>Create Department</h2>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowDeptForm(false)}
+                                        style={styles.deleteBtn}
+                                        title="Close"
+                                        aria-label="Close department form"
+                                    >
+                                        ×
+                                    </button>
+                                </div>
+                                <div style={styles.memberModalBody}>
+                                    <input
+                                        type="text"
+                                        placeholder="Department name (e.g. Restaurant Department)"
+                                        value={deptName}
+                                        onChange={(e) => setDeptName(e.target.value)}
+                                        style={styles.input}
+                                        required
+                                    />
+                                    <input
+                                        type="text"
+                                        placeholder="Short description"
+                                        value={deptDesc}
+                                        onChange={(e) => setDeptDesc(e.target.value)}
+                                        style={styles.input}
+                                    />
+                                </div>
+                                <div style={styles.memberModalActions}>
+                                    <button type="button" onClick={() => setShowDeptForm(false)} style={styles.backBtn}>
+                                        Cancel
+                                    </button>
+                                    <button type="submit" style={styles.saveBtn}>Add Department</button>
+                                </div>
+                            </form>
+                        </div>
                     )}
 
                     <div style={styles.grid}>
@@ -1183,24 +1227,55 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             {activeDept && !activeTeam && (
                 <>
                     {showTeamForm && (
-                        <form onSubmit={handleCreateTeam} style={styles.formCard}>
-                            <input
-                                type="text"
-                                placeholder="Team name (e.g. Landscape, Architecture)"
-                                value={teamName}
-                                onChange={(e) => setTeamName(e.target.value)}
-                                style={styles.input}
-                                required
-                            />
-                            <input
-                                type="text"
-                                placeholder="Team focus"
-                                value={teamDesc}
-                                onChange={(e) => setTeamDesc(e.target.value)}
-                                style={styles.input}
-                            />
-                            <button type="submit" style={styles.saveBtn}>Save Team</button>
-                        </form>
+                        <div
+                            role="presentation"
+                            onMouseDown={(e) => {
+                                if (e.target === e.currentTarget) setShowTeamForm(false);
+                            }}
+                            style={styles.memberModalBackdrop}
+                        >
+                            <form
+                                onSubmit={handleCreateTeam}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                style={styles.memberModalCard}
+                            >
+                                <div style={styles.memberModalHeader}>
+                                    <h2 style={styles.memberModalTitle}>Create Team</h2>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowTeamForm(false)}
+                                        style={styles.deleteBtn}
+                                        title="Close"
+                                        aria-label="Close team form"
+                                    >
+                                        ×
+                                    </button>
+                                </div>
+                                <div style={styles.memberModalBody}>
+                                    <input
+                                        type="text"
+                                        placeholder="Team name (e.g. Landscape, Architecture)"
+                                        value={teamName}
+                                        onChange={(e) => setTeamName(e.target.value)}
+                                        style={styles.input}
+                                        required
+                                    />
+                                    <input
+                                        type="text"
+                                        placeholder="Team focus"
+                                        value={teamDesc}
+                                        onChange={(e) => setTeamDesc(e.target.value)}
+                                        style={styles.input}
+                                    />
+                                </div>
+                                <div style={styles.memberModalActions}>
+                                    <button type="button" onClick={() => setShowTeamForm(false)} style={styles.backBtn}>
+                                        Cancel
+                                    </button>
+                                    <button type="submit" style={styles.saveBtn}>Add Team</button>
+                                </div>
+                            </form>
+                        </div>
                     )}
 
                     {activeDept.teams.length === 0 ? (
@@ -1262,45 +1337,91 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             {activeDept && activeTeam && teamView === 'members' && (
                 <>
                     {showMemberForm && (
-                        <form onSubmit={handleCreateMember} style={styles.formCard}>
-                            <div style={styles.splitRow}>
-                                <input
-                                    type="text"
-                                    placeholder="Member name (e.g. Julian)"
-                                    value={memberName}
-                                    onChange={(e) => setMemberName(e.target.value)}
-                                    style={styles.input}
-                                    required
-                                />
-                                <input
-                                    type="text"
-                                    placeholder="Role title (e.g. Planting Lead)"
-                                    value={memberRole}
-                                    onChange={(e) => setMemberRole(e.target.value)}
-                                    style={styles.input}
-                                />
-                            </div>
-                            <select
-                                value={memberModel}
-                                onChange={(e) => setMemberModel(e.target.value)}
-                                style={styles.input}
+                        <div
+                            role="presentation"
+                            onMouseDown={(e) => {
+                                if (e.target === e.currentTarget) {
+                                    setEditingMemberId(null);
+                                    setShowMemberForm(false);
+                                }
+                            }}
+                            style={styles.memberModalBackdrop}
+                        >
+                            <form
+                                onSubmit={handleCreateMember}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                style={styles.memberModalCard}
                             >
-                                {MODEL_OPTIONS.map((m) => (
-                                    <option key={m.id} value={m.id}>
-                                        {m.label}
-                                    </option>
-                                ))}
-                            </select>
-                            <textarea
-                                placeholder="System prompt / instructions for this member..."
-                                value={memberPrompt}
-                                onChange={(e) => setMemberPrompt(e.target.value)}
-                                style={{ ...styles.input, minHeight: '96px', resize: 'vertical' }}
-                            />
-                            <button type="submit" style={styles.saveBtn}>
-                                {editingMemberId ? 'Save Changes' : 'Save Member'}
-                            </button>
-                        </form>
+                                <div style={styles.memberModalHeader}>
+                                    <h2 style={styles.memberModalTitle}>
+                                        {editingMemberId ? 'Edit Member' : 'Add Member'}
+                                    </h2>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setEditingMemberId(null);
+                                            setShowMemberForm(false);
+                                        }}
+                                        style={styles.deleteBtn}
+                                        title="Close"
+                                        aria-label="Close member form"
+                                    >
+                                        ×
+                                    </button>
+                                </div>
+                                <div style={styles.memberModalBody}>
+                                    <div style={styles.splitRow}>
+                                        <input
+                                            type="text"
+                                            placeholder="Member name (e.g. Julian)"
+                                            value={memberName}
+                                            onChange={(e) => setMemberName(e.target.value)}
+                                            style={styles.input}
+                                            required
+                                        />
+                                        <input
+                                            type="text"
+                                            placeholder="Role title (e.g. Planting Lead)"
+                                            value={memberRole}
+                                            onChange={(e) => setMemberRole(e.target.value)}
+                                            style={styles.input}
+                                        />
+                                    </div>
+                                    <select
+                                        value={memberModel}
+                                        onChange={(e) => setMemberModel(e.target.value)}
+                                        style={styles.input}
+                                    >
+                                        {MODEL_OPTIONS.map((m) => (
+                                            <option key={m.id} value={m.id}>
+                                                {m.label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <textarea
+                                        placeholder="System prompt / instructions for this member..."
+                                        value={memberPrompt}
+                                        onChange={(e) => setMemberPrompt(e.target.value)}
+                                        style={{ ...styles.input, minHeight: '96px', resize: 'vertical' }}
+                                    />
+                                </div>
+                                <div style={styles.memberModalActions}>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setEditingMemberId(null);
+                                            setShowMemberForm(false);
+                                        }}
+                                        style={styles.backBtn}
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button type="submit" style={styles.saveBtn}>
+                                        {editingMemberId ? 'Save Changes' : 'Add Member'}
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
                     )}
 
                     {activeMembers.length === 0 ? (
@@ -1956,6 +2077,52 @@ const styles = {
         borderRadius: '14px',
         background: 'var(--panel, #1e1915)',
         border: '1px solid var(--line, rgba(232,224,210,0.14))',
+    },
+    memberModalBackdrop: {
+        position: 'fixed',
+        inset: 0,
+        background: 'rgba(0, 0, 0, 0.65)',
+        backdropFilter: 'blur(4px)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        zIndex: 1000,
+        padding: 16,
+    },
+    memberModalCard: {
+        width: '100%',
+        maxWidth: 560,
+        borderRadius: '14px',
+        background: 'var(--panel, #1e1915)',
+        border: '1px solid var(--line, rgba(232,224,210,0.14))',
+        boxShadow: '0 18px 48px rgba(0, 0, 0, 0.48)',
+        overflow: 'hidden',
+    },
+    memberModalHeader: {
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '12px',
+        padding: '16px 18px',
+        borderBottom: '1px solid var(--line, rgba(232,224,210,0.12))',
+    },
+    memberModalTitle: {
+        margin: 0,
+        fontSize: '18px',
+        color: 'var(--text, #ede6d8)',
+    },
+    memberModalBody: {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '10px',
+        padding: '18px',
+    },
+    memberModalActions: {
+        display: 'flex',
+        justifyContent: 'flex-end',
+        gap: '8px',
+        padding: '14px 18px',
+        borderTop: '1px solid var(--line, rgba(232,224,210,0.12))',
     },
     splitRow: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px' },
     input: {
