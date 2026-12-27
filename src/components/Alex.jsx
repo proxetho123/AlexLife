@@ -4,6 +4,28 @@ import { copyText } from '../utils/clipboard';
 
 const STORAGE_KEY = 'alexlife.alex.chats.v1';
 
+function CopyIcon({ checked = false }) {
+  return checked ? (
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  ) : (
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3" />
+    </svg>
+  );
+}
+
+function PencilIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z" />
+    </svg>
+  );
+}
+
 const WELCOME_MSG = {
   role: 'assistant',
   content:
@@ -153,6 +175,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
   const [copiedMessageKey, setCopiedMessageKey] = useState('');
   const [editingMessageKey, setEditingMessageKey] = useState('');
   const [editDraft, setEditDraft] = useState('');
+  const [hoveredMessageKey, setHoveredMessageKey] = useState('');
   const bottomRef = useRef(null);
   const textareaRef = useRef(null);
 
@@ -562,11 +585,23 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
             <div
               key={i}
               style={{
-                ...styles.bubble,
+                alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
                 maxWidth: isMobile ? '88%' : '76%',
-                ...(msg.role === 'user' ? styles.userBubble : styles.aiBubble),
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: msg.role === 'user' ? 'flex-end' : 'flex-start',
               }}
+              onMouseEnter={() => setHoveredMessageKey(String(i))}
+              onMouseLeave={() => setHoveredMessageKey('')}
+                onPointerDown={() => setHoveredMessageKey(String(i))}
             >
+              <div
+                style={{
+                  ...styles.bubble,
+                  width: '100%',
+                  ...(msg.role === 'user' ? styles.userBubble : styles.aiBubble),
+                }}
+              >
               {editingMessageKey === String(i) && msg.role === 'user' ? (
                 <div>
                   <textarea
@@ -584,7 +619,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
                     <button
                       type="button"
                       onClick={() => { setEditingMessageKey(''); setEditDraft(''); }}
-                      style={styles.messageActionBtn}
+                      style={styles.editCancelBtn}
                     >
                       Cancel
                     </button>
@@ -636,21 +671,33 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
                   )}
                 </div>
               ) : null}
-              <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', marginTop: '6px' }}>
+              </div>
+              <div
+                style={{
+                  ...styles.messageActions,
+                  justifyContent: msg.role === 'user' ? 'flex-end' : 'flex-start',
+                  opacity: hoveredMessageKey === String(i) || copiedMessageKey === String(i) ? 1 : 0,
+                  pointerEvents: hoveredMessageKey === String(i) || copiedMessageKey === String(i) ? 'auto' : 'none',
+                }}
+              >
                 <button
                   type="button"
                   onClick={() => handleCopyMessage(String(i), msg.content)}
                   style={styles.messageActionBtn}
+                  title={copiedMessageKey === String(i) ? 'Copied' : msg.role === 'user' ? 'Copy prompt' : 'Copy'}
+                  aria-label={copiedMessageKey === String(i) ? 'Copied' : 'Copy'}
                 >
-                  {copiedMessageKey === String(i) ? 'Copied!' : 'Copy'}
+                  <CopyIcon checked={copiedMessageKey === String(i)} />
                 </button>
                 {msg.role === 'user' && (
                   <button
                     type="button"
                     onClick={() => { setEditingMessageKey(String(i)); setEditDraft(msg.content); }}
                     style={styles.messageActionBtn}
+                    title="Edit"
+                    aria-label="Edit"
                   >
-                    Edit
+                    <PencilIcon />
                   </button>
                 )}
               </div>
@@ -892,14 +939,34 @@ const styles = {
     fontWeight: 700,
     cursor: 'pointer',
   },
-  messageActionBtn: {
-    padding: '5px 8px',
-    borderRadius: '7px',
+  editCancelBtn: {
+    padding: '6px 10px',
+    borderRadius: '8px',
     border: '1px solid rgba(232, 224, 210, 0.14)',
-    background: 'rgba(232, 224, 210, 0.06)',
+    background: 'transparent',
     color: 'var(--text, #ede6d8)',
     fontSize: '11px',
     cursor: 'pointer',
+  },
+  messageActionBtn: {
+    width: '28px',
+    height: '28px',
+    padding: 0,
+    borderRadius: '50%',
+    border: 0,
+    background: 'transparent',
+    color: 'var(--text, #ede6d8)',
+    cursor: 'pointer',
+    display: 'grid',
+    placeItems: 'center',
+  },
+  messageActions: {
+    display: 'flex',
+    gap: '2px',
+    height: '32px',
+    alignItems: 'center',
+    marginTop: '2px',
+    transition: 'opacity 0.16s ease',
   },
   backdrop: {
     position: 'fixed',

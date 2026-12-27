@@ -6,6 +6,28 @@ const TEAMS_KEY = 'alexlife.teams.v1';
 const LEGACY_CHATS_KEY = 'alexlife.teams.chats.v1';
 const THREADS_KEY = 'alexlife.teams.threads.v1';
 
+function CopyIcon({ checked = false }) {
+    return checked ? (
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M20 6 9 17l-5-5" />
+        </svg>
+    ) : (
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <rect x="9" y="9" width="11" height="11" rx="2" />
+            <path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3" />
+        </svg>
+    );
+}
+
+function PencilIcon() {
+    return (
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z" />
+        </svg>
+    );
+}
+
 const INITIAL_DEPARTMENTS = [
     {
         id: 'dept-spatial',
@@ -250,6 +272,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     const [copiedMessageId, setCopiedMessageId] = useState('');
     const [editingMessageId, setEditingMessageId] = useState('');
     const [editDraft, setEditDraft] = useState('');
+    const [hoveredMessageId, setHoveredMessageId] = useState('');
     const bottomRef = useRef(null);
     const chatInputRef = useRef(null);
 
@@ -1476,11 +1499,23 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                         <div
                                             key={msg.id}
                                             style={{
-                                                ...styles.bubble,
+                                                alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
                                                 maxWidth: isMobile ? '92%' : '76%',
-                                                ...(msg.role === 'user' ? styles.userBubble : styles.aiBubble),
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                alignItems: msg.role === 'user' ? 'flex-end' : 'flex-start',
                                             }}
+                                            onMouseEnter={() => setHoveredMessageId(msg.id)}
+                                            onMouseLeave={() => setHoveredMessageId('')}
+                                            onPointerDown={() => setHoveredMessageId(msg.id)}
                                         >
+                                            <div
+                                                style={{
+                                                    ...styles.bubble,
+                                                    width: '100%',
+                                                    ...(msg.role === 'user' ? styles.userBubble : styles.aiBubble),
+                                                }}
+                                            >
                                             {msg.role !== 'user' && (
                                                 <div style={styles.senderHeader}>
                                                     <strong style={{ color: '#f4efe6' }}>{msg.senderName}</strong>
@@ -1504,7 +1539,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                                         <button
                                                             type="button"
                                                             onClick={() => { setEditingMessageId(''); setEditDraft(''); }}
-                                                            style={styles.messageActionBtn}
+                                                            style={styles.editCancelBtn}
                                                         >
                                                             Cancel
                                                         </button>
@@ -1546,21 +1581,33 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                                 {msg.model && <span>{msg.model} · </span>}
                                                 <span>{formatTime(msg.createdAt)}</span>
                                             </div>
-                                            <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', marginTop: '6px' }}>
+                                            </div>
+                                            <div
+                                                style={{
+                                                    ...styles.messageActions,
+                                                    justifyContent: msg.role === 'user' ? 'flex-end' : 'flex-start',
+                                                    opacity: hoveredMessageId === msg.id || copiedMessageId === msg.id ? 1 : 0,
+                                                    pointerEvents: hoveredMessageId === msg.id || copiedMessageId === msg.id ? 'auto' : 'none',
+                                                }}
+                                            >
                                                 <button
                                                     type="button"
                                                     onClick={() => handleCopyMessage(msg.id, msg.content)}
                                                     style={styles.messageActionBtn}
+                                                    title={copiedMessageId === msg.id ? 'Copied' : msg.role === 'user' ? 'Copy prompt' : 'Copy'}
+                                                    aria-label={copiedMessageId === msg.id ? 'Copied' : 'Copy'}
                                                 >
-                                                    {copiedMessageId === msg.id ? 'Copied!' : 'Copy'}
+                                                    <CopyIcon checked={copiedMessageId === msg.id} />
                                                 </button>
                                                 {msg.role === 'user' && (
                                                     <button
                                                         type="button"
                                                         onClick={() => { setEditingMessageId(msg.id); setEditDraft(msg.content); }}
                                                         style={styles.messageActionBtn}
+                                                        title="Edit"
+                                                        aria-label="Edit"
                                                     >
-                                                        Edit
+                                                        <PencilIcon />
                                                     </button>
                                                 )}
                                             </div>
@@ -2136,14 +2183,34 @@ const styles = {
     approvalActions: { display: 'flex', gap: '8px' },
     inputBar: { display: 'flex', gap: '8px', padding: '12px', borderTop: '1px solid var(--line, rgba(232,224,210,0.12))', background: '#1a1512', flexShrink: 0 },
     messageActionBtn: {
-        padding: '5px 8px',
-        borderRadius: '7px',
+        width: '28px',
+        height: '28px',
+        padding: 0,
+        borderRadius: '50%',
+        border: 0,
+        background: 'transparent',
+        color: 'var(--text, #ede6d8)',
+        cursor: 'pointer',
+        flexShrink: 0,
+        display: 'grid',
+        placeItems: 'center',
+    },
+    messageActions: {
+        display: 'flex',
+        gap: '2px',
+        height: '32px',
+        alignItems: 'center',
+        marginTop: '2px',
+        transition: 'opacity 0.16s ease',
+    },
+    editCancelBtn: {
+        padding: '6px 10px',
+        borderRadius: '8px',
         border: '1px solid rgba(232, 224, 210, 0.14)',
-        background: 'rgba(232, 224, 210, 0.06)',
+        background: 'transparent',
         color: 'var(--text, #ede6d8)',
         fontSize: '11px',
         cursor: 'pointer',
-        flexShrink: 0,
     },
     chatInput: {
         flex: 1,
