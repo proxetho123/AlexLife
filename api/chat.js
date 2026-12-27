@@ -45,6 +45,26 @@ const MODEL_CHAIN = [
   },
 ];
 
+function getCreativityInstruction(creativity) {
+  const score = Number.isFinite(Number(creativity))
+    ? Math.min(10, Math.max(0, Number(creativity)))
+    : 5;
+
+  if (score === 0) {
+    return 'Creativity setting: 0/10. Use strict facts only. Do not invent claims, links, numbers, or details. Stay grounded in the provided context and search results, and state uncertainty clearly.';
+  }
+  if (score <= 3) {
+    return `Creativity setting: ${score}/10. Be grounded, concise, and cautious. Prefer verified details and minimize speculation.`;
+  }
+  if (score <= 6) {
+    return `Creativity setting: ${score}/10. Balance clear factual grounding with practical explanation and moderate ideation.`;
+  }
+  if (score <= 9) {
+    return `Creativity setting: ${score}/10. Be commercially creative and energetic, while keeping unverified numbers, claims, and links clearly marked.`;
+  }
+  return 'Creativity setting: 10/10. Encourage bold angles, positioning, hooks, and business ideation, but clearly mark unverified numbers and avoid presenting invented facts as confirmed.';
+}
+
 function getOrderedModels(preferredModel) {
   if (!preferredModel) return MODEL_CHAIN;
   const idx = MODEL_CHAIN.findIndex((m) => m.id === preferredModel);
@@ -248,6 +268,7 @@ export default async function handler(req, res) {
     forceWebSearch = false,
     stream = false,
     images = [],
+    creativity,
   } = req.body || {};
 
   const rawMessages =
@@ -309,6 +330,7 @@ export default async function handler(req, res) {
 
     const effectiveSystemPrompt = [
       basePersona,
+      getCreativityInstruction(creativity),
       `Today's date is ${today}.`,
       `You are currently powered by ${m.label} (${m.model}). If asked what model you are, answer accurately with ${m.label} and never claim to be Claude, GPT, or an auto-switching system.`,
       `Stay strictly in your single speaker voice and never write [Name]: tags or lines for other people.`,
@@ -361,6 +383,7 @@ export default async function handler(req, res) {
 
         reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
       } else {
+        const temperature = Math.min(1.2, Math.max(0, Number(creativity ?? 5) / 10));
         const openAiMessages = [
           { role: 'system', content: effectiveSystemPrompt },
           ...chatMessages.map((msg, index) =>
@@ -390,6 +413,7 @@ export default async function handler(req, res) {
           body: JSON.stringify({
             model: m.model,
             messages: openAiMessages,
+            temperature,
           }),
         });
 

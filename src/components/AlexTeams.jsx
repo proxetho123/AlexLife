@@ -179,6 +179,15 @@ function TeamsFormattedMessage({ content }) {
     );
 }
 
+function creativityLabel(value) {
+    const score = Math.min(10, Math.max(0, Number(value) || 0));
+    if (score === 0) return 'Strict facts only';
+    if (score <= 3) return 'Grounded & concise';
+    if (score <= 6) return 'Balanced';
+    if (score <= 9) return 'Creative & commercial';
+    return 'Maximum creative & business ideation';
+}
+
 function clampRelayHops(value) {
     const numericValue = Number(value);
     if (!Number.isFinite(numericValue)) return 3;
@@ -235,6 +244,9 @@ function loadDepartments() {
                         members: (t.members ?? t.specialists ?? []).map((m) => ({
                             ...m,
                             model: m.model === 'nemotron-3.5-super-vl' ? 'nvidia-nemotron-3.5-super-vl' : m.model,
+                            creativity: Number.isFinite(Number(m.creativity))
+                                ? Math.min(10, Math.max(0, Number(m.creativity)))
+                                : 5,
                         })),
                     })),
                 }));
@@ -347,6 +359,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     const [memberRole, setMemberRole] = useState('');
     const [memberModel, setMemberModel] = useState(MODEL_OPTIONS[0].id);
     const [memberPrompt, setMemberPrompt] = useState('');
+    const [memberCreativity, setMemberCreativity] = useState(5);
     const [showMemberForm, setShowMemberForm] = useState(false);
     const [editingMemberId, setEditingMemberId] = useState(null);
 
@@ -805,6 +818,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                                     role: memberRole.trim() || 'AI Member',
                                                     model: memberModel,
                                                     systemPrompt: memberPrompt.trim(),
+                                                    creativity: Number.isFinite(memberCreativity) ? memberCreativity : 5,
                                                 }
                                                 : m
                                         ),
@@ -817,6 +831,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             setMemberRole('');
             setMemberPrompt('');
             setMemberModel(MODEL_OPTIONS[0].id);
+            setMemberCreativity(5);
             setEditingMemberId(null);
             setShowMemberForm(false);
             return;
@@ -829,6 +844,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             role: memberRole.trim() || 'AI Member',
             model: memberModel,
             systemPrompt: memberPrompt.trim(),
+            creativity: Number.isFinite(memberCreativity) ? memberCreativity : 5,
         };
         setDepartments((prev) =>
             prev.map((d) =>
@@ -851,6 +867,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         setMemberRole('');
         setMemberPrompt('');
         setMemberModel(MODEL_OPTIONS[0].id);
+        setMemberCreativity(5);
         setEditingMemberId(null);
         setShowMemberForm(false);
     }
@@ -881,6 +898,11 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         setMemberRole(member.role || '');
         setMemberModel(member.model || MODEL_OPTIONS[0].id);
         setMemberPrompt(member.systemPrompt || '');
+        setMemberCreativity(
+            Number.isFinite(Number(member.creativity))
+                ? Math.min(10, Math.max(0, Number(member.creativity)))
+                : 5
+        );
         setShowMemberForm(true);
     }
 
@@ -949,6 +971,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             body: JSON.stringify({
                 systemPrompt: combinedPromptWithMemory,
                 preferredModel: member.model || undefined,
+                creativity: Math.min(10, Math.max(0, Number(member.creativity ?? 5))),
                 webSearch: true,
                 forceWebSearch: true,
                 stream: true,
@@ -1522,6 +1545,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                         setMemberName('');
                                         setMemberRole('');
                                         setMemberModel(MODEL_OPTIONS[0].id);
+                                        setMemberCreativity(5);
                                         setMemberPrompt('');
                                     }
                                 }}
@@ -1796,6 +1820,22 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                             </option>
                                         ))}
                                     </select>
+                                    <div style={styles.creativityControl}>
+                                        <div style={styles.creativityHeader}>
+                                            <label htmlFor="member-creativity">Creativity</label>
+                                            <strong>{memberCreativity} · {creativityLabel(memberCreativity)}</strong>
+                                        </div>
+                                        <input
+                                            id="member-creativity"
+                                            type="range"
+                                            min={0}
+                                            max={10}
+                                            step={1}
+                                            value={memberCreativity}
+                                            onChange={(e) => setMemberCreativity(Number(e.target.value))}
+                                            style={styles.creativitySlider}
+                                        />
+                                    </div>
                                     <textarea
                                         placeholder="System prompt / instructions for this member..."
                                         value={memberPrompt}
@@ -1872,6 +1912,9 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                     <div style={styles.metaRow}>
                                         <span style={styles.modelBadge}>
                                             {MODEL_OPTIONS.find((m) => m.id === member.model)?.label || member.model}
+                                        </span>
+                                        <span style={styles.creativityBadge}>
+                                            Creativity {Math.min(10, Math.max(0, Number(member.creativity ?? 5)))}
                                         </span>
                                         <button
                                             type="button"
@@ -2633,6 +2676,32 @@ const styles = {
         border: '1px solid rgba(201, 122, 64, 0.45)',
         background: 'rgba(201, 122, 64, 0.14)',
         color: '#f4efe6',
+    },
+    creativityBadge: {
+        fontSize: '10px',
+        color: 'var(--muted, #a39787)',
+    },
+    creativityControl: {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '7px',
+        padding: '10px 12px',
+        borderRadius: '9px',
+        border: '1px solid var(--line, rgba(232,224,210,0.12))',
+        background: '#171310',
+    },
+    creativityHeader: {
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: '10px',
+        color: 'var(--text, #ede6d8)',
+        fontSize: '12px',
+    },
+    creativitySlider: {
+        width: '100%',
+        accentColor: 'var(--accent-warm, #c97a40)',
+        cursor: 'pointer',
     },
     editMemberBtn: {
         padding: '4px 10px',
