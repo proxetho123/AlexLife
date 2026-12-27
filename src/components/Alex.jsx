@@ -158,58 +158,54 @@ function FormattedMessage({ content }) {
 
         const lines = segment.text.split(/\r?\n/);
         return lines.map((line, i) => {
-        const trimmed = line.trim();
+          const trimmed = line.trim();
 
-        // Horizontal rule (*** or ---)
-        if (/^(\*{3,}|-{3,})$/.test(trimmed)) {
-          return (
-            <hr
-              key={i}
-              style={{
-                border: 'none',
-                borderTop: '1px solid rgba(232, 224, 210, 0.14)',
-                margin: '10px 0',
-              }}
-            />
-          );
-        }
+          if (/^(\*{3,}|-{3,})$/.test(trimmed)) {
+            return (
+              <hr
+                key={`${segmentIndex}-${i}`}
+                style={{
+                  border: 'none',
+                  borderTop: '1px solid rgba(232, 224, 210, 0.14)',
+                  margin: '10px 0',
+                }}
+              />
+            );
+          }
 
-        // Heading (#, ##, ###, ####)
-        const headingMatch = trimmed.match(/^#{1,6}\s+(.*)$/);
-        if (headingMatch) {
-          return (
-            <div
-              key={i}
-              style={{
-                fontWeight: 700,
-                fontSize: '15px',
-                color: '#f4efe6',
-                marginTop: i === 0 ? 0 : '10px',
-                marginBottom: '4px',
-              }}
-            >
-              {renderInline(headingMatch[1])}
-            </div>
-          );
-        }
+          const headingMatch = trimmed.match(/^#{1,6}\s+(.*)$/);
+          if (headingMatch) {
+            return (
+              <div
+                key={`${segmentIndex}-${i}`}
+                style={{
+                  fontWeight: 700,
+                  fontSize: '15px',
+                  color: '#f4efe6',
+                  marginTop: i === 0 ? 0 : '10px',
+                  marginBottom: '4px',
+                }}
+              >
+                {renderInline(headingMatch[1])}
+              </div>
+            );
+          }
 
-        // Bullet list (* or -)
-        const bulletMatch = line.match(/^\s*[*-]\s+(.*)$/);
-        if (bulletMatch) {
-          return (
-            <div key={i} style={{ display: 'flex', gap: '8px', paddingLeft: '4px' }}>
-              <span style={{ color: '#c97a40' }}>•</span>
-              <span>{renderInline(bulletMatch[1])}</span>
-            </div>
-          );
-        }
+          const bulletMatch = line.match(/^\s*[*-]\s+(.*)$/);
+          if (bulletMatch) {
+            return (
+              <div key={`${segmentIndex}-${i}`} style={{ display: 'flex', gap: '8px', paddingLeft: '4px' }}>
+                <span style={{ color: '#c97a40' }}>•</span>
+                <span>{renderInline(bulletMatch[1])}</span>
+              </div>
+            );
+          }
 
-        // Empty line
-        if (!trimmed) {
-          return <div key={i} style={{ height: '8px' }} />;
-        }
+          if (!trimmed) {
+            return <div key={`${segmentIndex}-${i}`} style={{ height: '8px' }} />;
+          }
 
-        return <div key={`${segmentIndex}-${i}`}>{renderInline(line)}</div>;
+          return <div key={`${segmentIndex}-${i}`}>{renderInline(line)}</div>;
         });
       })}
     </div>
@@ -249,6 +245,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
   const textareaRef = useRef(null);
   const attachmentInputRef = useRef(null);
   const abortControllerRef = useRef(null);
+  const isStreamingRef = useRef(false);
 
   const activeChat = chats.find((c) => c.id === activeChatId) ?? chats[0];
 
@@ -256,9 +253,9 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
     activeModel && activeModel !== 'Auto Fallback'
       ? activeModel
       : [...(activeChat?.messages || [])]
-          .reverse()
-          .find((msg) => msg.role === 'assistant' && msg.model && msg.model !== 'Auto Fallback')
-          ?.model || null;
+        .reverse()
+        .find((msg) => msg.role === 'assistant' && msg.model && msg.model !== 'Auto Fallback')
+        ?.model || null;
 
   useEffect(() => {
     const onResize = () => setIsMobile(window.innerWidth <= 760);
@@ -282,7 +279,9 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
     let mounted = true;
     let channel = null;
 
-    async function fetchChats(uid) {
+    async function fetchChats(uid, { skipWhileStreaming = false } = {}) {
+      if (skipWhileStreaming && isStreamingRef.current) return;
+
       const { data, error } = await supabase
         .from('alex_chats')
         .select('id, title, messages, updated_at')
@@ -305,7 +304,14 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
         updatedAt: new Date(row.updated_at).getTime(),
       }));
 
-      setChats(mapped);
+      setChats((prev) => {
+        if (!isStreamingRef.current) return mapped;
+        // Preserve in-flight local streaming chat while merging other chats
+        const byId = new Map(mapped.map((c) => [c.id, c]));
+        return prev.map((localChat) =>
+          localChat.id === activeChatId ? localChat : byId.get(localChat.id) || localChat
+        );
+      });
       setActiveChatId((prev) =>
         mapped.some((c) => c.id === prev) ? prev : mapped[0].id
       );
@@ -319,7 +325,6 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
 
       await fetchChats(uid);
 
-      // Live Realtime sync across Mac, iPhone, and other tabs
       channel = supabase
         .channel('alex-chats-sync')
         .on(
@@ -331,13 +336,12 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
             filter: `user_id=eq.${uid}`,
           },
           () => {
-            fetchChats(uid);
+            fetchChats(uid, { skipWhileStreaming: true });
           }
         )
         .subscribe();
 
-      // Refresh immediately when switching back to this tab or phone app
-      const onFocus = () => fetchChats(uid);
+      const onFocus = () => fetchChats(uid, { skipWhileStreaming: true });
       window.addEventListener('focus', onFocus);
 
       return () => {
@@ -352,9 +356,8 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
       if (channel) supabase.removeChannel(channel);
       cleanupPromise?.then((fn) => fn?.());
     };
-  }, []);
+  }, [activeChatId]);
 
-  // Keep localStorage as a fast local cache
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
@@ -376,7 +379,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
       .then((data) => {
         if (data?.models) setModels(data.models);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   useEffect(() => {
@@ -413,7 +416,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
   function handleDeleteChat(e, id) {
     e.stopPropagation();
     if (userId) {
-      supabase.from('alex_chats').delete().eq('id', id).eq('user_id', userId).then(() => {});
+      supabase.from('alex_chats').delete().eq('id', id).eq('user_id', userId).then(() => { });
     }
     setChats((prev) => {
       const remaining = prev.filter((c) => c.id !== id);
@@ -432,7 +435,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
   async function handleCopyMessage(messageKey, content) {
     await copyText(content);
     setCopiedMessageKey(messageKey);
-    window.setTimeout(() => setCopiedMessageKey((current) => current === messageKey ? '' : current), 1500);
+    window.setTimeout(() => setCopiedMessageKey((current) => (current === messageKey ? '' : current)), 1500);
   }
 
   function handlePinMessage(content) {
@@ -475,12 +478,14 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
   async function sendText(text, baseChat = activeChat) {
     text = text.trim();
     if ((!text && attachments.length === 0) || loading || !baseChat) return;
+
     const attachmentContext = buildAttachmentContext(attachments);
     const imageAttachments = attachments.filter((item) => item.kind === 'image');
     const visibleAttachments = attachments.map((item) => item.name);
     const combinedText = [text || 'Please review the attached files and images.', attachmentContext].filter(Boolean).join('\n\n');
 
     const userMsg = {
+      id: crypto.randomUUID?.() ?? `user-${Date.now()}`,
       role: 'user',
       content: combinedText,
       attachmentNames: visibleAttachments,
@@ -491,8 +496,18 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
     const nextTitle = isFirstUserMsg
       ? text.length > 32
         ? `${text.slice(0, 32)}…`
-        : text
-      : activeChat.title;
+        : text || 'Attachment'
+      : baseChat.title;
+
+    const streamingMessage = {
+      id: crypto.randomUUID?.() ?? `stream-${Date.now()}`,
+      role: 'assistant',
+      content: '',
+      model: 'Auto Fallback',
+      sources: [],
+      searchProvider: null,
+      createdAt: new Date().toISOString(),
+    };
 
     const pendingChat = {
       ...baseChat,
@@ -501,12 +516,17 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
       messages: updatedMessages,
     };
 
+    const streamingChat = {
+      ...pendingChat,
+      messages: [...updatedMessages, streamingMessage],
+    };
+
     setInput('');
     setAttachments([]);
     setAttachmentNotice('');
     setLoading(true);
-    setChats((prev) => prev.map((c) => (c.id === baseChat.id ? pendingChat : c)));
-    syncChatToSupabase(pendingChat);
+    isStreamingRef.current = true;
+    setChats((prev) => prev.map((c) => (c.id === baseChat.id ? streamingChat : c)));
 
     try {
       const payload = updatedMessages
@@ -518,21 +538,6 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
       if (!accessToken) {
         throw new Error('Your session has expired. Please sign in again.');
       }
-
-      const streamingMessage = {
-        id: crypto.randomUUID?.() ?? `stream-${Date.now()}`,
-        role: 'assistant',
-        content: '',
-        model: 'Auto Fallback',
-        sources: [],
-        searchProvider: null,
-        createdAt: new Date().toISOString(),
-      };
-      const streamingChat = {
-        ...pendingChat,
-        messages: [...updatedMessages, streamingMessage],
-      };
-      setChats((prev) => prev.map((chat) => chat.id === baseChat.id ? streamingChat : chat));
 
       abortControllerRef.current?.abort();
       const controller = new AbortController();
@@ -579,36 +584,41 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
 
       const readSse = createSseReader(
         (delta) => {
-          setChats((prev) => prev.map((chat) => {
-            if (chat.id !== baseChat.id) return chat;
-            const messages = [...chat.messages];
-            const index = messages.findIndex((message) => message.id === streamingMessage.id);
-            if (index >= 0) {
-              messages[index] = { ...messages[index], content: `${messages[index].content}${delta}` };
-            }
-            return { ...chat, messages };
-          }));
+          setChats((prev) =>
+            prev.map((chat) => {
+              if (chat.id !== baseChat.id) return chat;
+              const messages = [...chat.messages];
+              const index = messages.findIndex((message) => message.id === streamingMessage.id);
+              if (index >= 0) {
+                messages[index] = { ...messages[index], content: `${messages[index].content}${delta}` };
+              }
+              return { ...chat, messages };
+            })
+          );
         },
         (done) => {
           setActiveModel(done.model || 'Auto Fallback');
-          setChats((prev) => prev.map((chat) => {
-            if (chat.id !== baseChat.id) return chat;
-            const messages = [...chat.messages];
-            const index = messages.findIndex((message) => message.id === streamingMessage.id);
-            if (index >= 0) {
-              messages[index] = {
-                ...messages[index],
-                model: done.model || 'Auto Fallback',
-                sources: Array.isArray(done.sources) ? done.sources : [],
-                searchProvider: done.searchProvider || null,
-              };
-            }
-            const finalChat = { ...chat, updatedAt: Date.now(), messages };
-            syncChatToSupabase(finalChat);
-            return finalChat;
-          }));
+          setChats((prev) =>
+            prev.map((chat) => {
+              if (chat.id !== baseChat.id) return chat;
+              const messages = [...chat.messages];
+              const index = messages.findIndex((message) => message.id === streamingMessage.id);
+              if (index >= 0) {
+                messages[index] = {
+                  ...messages[index],
+                  model: done.model || 'Auto Fallback',
+                  sources: Array.isArray(done.sources) ? done.sources : [],
+                  searchProvider: done.searchProvider || null,
+                };
+              }
+              const finalChat = { ...chat, updatedAt: Date.now(), messages };
+              syncChatToSupabase(finalChat);
+              return finalChat;
+            })
+          );
         }
       );
+
       const streamResult = await readSse(res);
 
       if (streamResult.streamed) {
@@ -660,24 +670,26 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
 
       const usedModel = data.model || data.label || 'Auto Fallback';
       setActiveModel(usedModel);
-      setChats((prev) => prev.map((chat) => {
-        if (chat.id !== baseChat.id) return chat;
-        const messages = [...chat.messages];
-        const index = messages.findIndex((message) => message.id === streamingMessage.id);
-        if (index >= 0) {
-          messages[index] = {
-            ...messages[index],
-            content: data.reply,
-            model: usedModel,
-            label: data.label,
-            sources: Array.isArray(data.sources) ? data.sources : [],
-            searchProvider: data.searchProvider || null,
-          };
-        }
-        const finalChat = { ...chat, updatedAt: Date.now(), messages };
-        syncChatToSupabase(finalChat);
-        return finalChat;
-      }));
+      setChats((prev) =>
+        prev.map((chat) => {
+          if (chat.id !== baseChat.id) return chat;
+          const messages = [...chat.messages];
+          const index = messages.findIndex((message) => message.id === streamingMessage.id);
+          if (index >= 0) {
+            messages[index] = {
+              ...messages[index],
+              content: data.reply,
+              model: usedModel,
+              label: data.label,
+              sources: Array.isArray(data.sources) ? data.sources : [],
+              searchProvider: data.searchProvider || null,
+            };
+          }
+          const finalChat = { ...chat, updatedAt: Date.now(), messages };
+          syncChatToSupabase(finalChat);
+          return finalChat;
+        })
+      );
     } catch (err) {
       if (err?.name === 'AbortError') return;
       const netErrChat = {
@@ -686,6 +698,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
         messages: [
           ...updatedMessages,
           {
+            id: crypto.randomUUID?.() ?? `net-err-${Date.now()}`,
             role: 'assistant',
             content: `Network error: ${err.message}`,
             model: 'Offline',
@@ -695,8 +708,10 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
         ],
       };
       setChats((prev) => prev.map((c) => (c.id === baseChat.id ? netErrChat : c)));
+      syncChatToSupabase(netErrChat);
     } finally {
       abortControllerRef.current = null;
+      isStreamingRef.current = false;
       setLoading(false);
     }
   }
@@ -709,6 +724,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
   function handleStopResponse() {
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
+    isStreamingRef.current = false;
     setLoading(false);
   }
 
@@ -735,7 +751,6 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
         gap: isMobile ? '0' : '12px',
       }}
     >
-      {/* Main Chat Area */}
       <section
         style={{
           ...styles.chatPanel,
@@ -812,7 +827,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
         <div style={styles.messages}>
           {activeChat?.messages.map((msg, i) => (
             <div
-              key={i}
+              key={msg.id || i}
               style={{
                 alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
                 maxWidth: isMobile ? '88%' : '76%',
@@ -822,7 +837,7 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
               }}
               onMouseEnter={() => setHoveredMessageKey(String(i))}
               onMouseLeave={() => setHoveredMessageKey('')}
-                onPointerDown={() => setHoveredMessageKey(String(i))}
+              onPointerDown={() => setHoveredMessageKey(String(i))}
             >
               <div
                 style={{
@@ -831,78 +846,78 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
                   ...(msg.role === 'user' ? styles.userBubble : styles.aiBubble),
                 }}
               >
-              {editingMessageKey === String(i) && msg.role === 'user' ? (
-                <div>
-                  <textarea
-                    value={editDraft}
-                    onChange={(e) => setEditDraft(e.target.value)}
-                    style={{
-                      ...styles.input,
-                      width: 'min(520px, 70vw)',
-                      minHeight: '72px',
-                      resize: 'vertical',
-                      marginBottom: '8px',
-                    }}
-                  />
-                  <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
-                    <button
-                      type="button"
-                      onClick={() => { setEditingMessageKey(''); setEditDraft(''); }}
-                      style={styles.editCancelBtn}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => saveEditedMessage(i)}
-                      disabled={!editDraft.trim()}
-                      style={styles.sendBtnCompact}
-                    >
-                      Save &amp; Send
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <FormattedMessage content={msg.content} />
-              )}
-              {msg.role === 'assistant' && loading && !msg.content && (
-                <div style={styles.thinkingRow} aria-live="polite">Thinking…</div>
-              )}
-              {msg.role === 'assistant' && msg.sources?.length > 0 && (
-                <details style={{ marginTop: '8px', fontSize: '12px', color: 'var(--muted, #a39787)' }}>
-                  <summary style={{ cursor: 'pointer', userSelect: 'none' }}>
-                    Sources ({msg.sources.length})
-                    {msg.searchProvider ? ` · via ${msg.searchProvider}` : ''}
-                  </summary>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '6px' }}>
-                    {msg.sources.map((s, idx) => (
-                      <a
-                        key={s.url || idx}
-                        href={s.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{ color: 'var(--accent-warm, #c97a40)', textDecoration: 'none' }}
+                {editingMessageKey === String(i) && msg.role === 'user' ? (
+                  <div>
+                    <textarea
+                      value={editDraft}
+                      onChange={(e) => setEditDraft(e.target.value)}
+                      style={{
+                        ...styles.input,
+                        width: 'min(520px, 70vw)',
+                        minHeight: '72px',
+                        resize: 'vertical',
+                        marginBottom: '8px',
+                      }}
+                    />
+                    <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
+                      <button
+                        type="button"
+                        onClick={() => { setEditingMessageKey(''); setEditDraft(''); }}
+                        style={styles.editCancelBtn}
                       >
-                        {s.title || s.url}
-                      </a>
-                    ))}
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => saveEditedMessage(i)}
+                        disabled={!editDraft.trim()}
+                        style={styles.sendBtnCompact}
+                      >
+                        Save &amp; Send
+                      </button>
+                    </div>
                   </div>
-                </details>
-              )}
+                ) : (
+                  <FormattedMessage content={msg.content} />
+                )}
+                {msg.role === 'assistant' && loading && !msg.content && (
+                  <div style={styles.thinkingRow} aria-live="polite">Thinking…</div>
+                )}
+                {msg.role === 'assistant' && msg.sources?.length > 0 && (
+                  <details style={{ marginTop: '8px', fontSize: '12px', color: 'var(--muted, #a39787)' }}>
+                    <summary style={{ cursor: 'pointer', userSelect: 'none' }}>
+                      Sources ({msg.sources.length})
+                      {msg.searchProvider ? ` · via ${msg.searchProvider}` : ''}
+                    </summary>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '6px' }}>
+                      {msg.sources.map((s, idx) => (
+                        <a
+                          key={s.url || idx}
+                          href={s.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: 'var(--accent-warm, #c97a40)', textDecoration: 'none' }}
+                        >
+                          {s.title || s.url}
+                        </a>
+                      ))}
+                    </div>
+                  </details>
+                )}
 
-              {(msg.role === 'assistant' && msg.model) || msg.createdAt ? (
-                <div style={styles.modelTag}>
-                  {msg.role === 'assistant' && msg.model && (
-                    <span>{msg.model}</span>
-                  )}
-                  {msg.createdAt && (
-                    <span>
-                      {msg.role === 'assistant' && msg.model ? ' · ' : ''}
-                      {formatTime(msg.createdAt)}
-                    </span>
-                  )}
-                </div>
-              ) : null}
+                {(msg.role === 'assistant' && msg.model) || msg.createdAt ? (
+                  <div style={styles.modelTag}>
+                    {msg.role === 'assistant' && msg.model && (
+                      <span>{msg.model}</span>
+                    )}
+                    {msg.createdAt && (
+                      <span>
+                        {msg.role === 'assistant' && msg.model ? ' · ' : ''}
+                        {formatTime(msg.createdAt)}
+                      </span>
+                    )}
+                  </div>
+                ) : null}
               </div>
               <div
                 style={{
@@ -1033,7 +1048,6 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
         />
       )}
 
-      {/* Mobile backdrop */}
       {isMobile && showHistory && (
         <div
           onClick={() => setShowHistory(false)}
@@ -1041,7 +1055,6 @@ export default function Alex({ sidebarOpen = true, onOpenSidebar }) {
         />
       )}
 
-      {/* History Sidebar */}
       {showHistory && (
         <aside
           style={{
@@ -1394,4 +1407,3 @@ const styles = {
     padding: '0 4px',
   },
 };
-
