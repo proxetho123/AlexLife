@@ -29,46 +29,6 @@ function PencilIcon() {
     );
 }
 
-const INITIAL_DEPARTMENTS = [
-    {
-        id: 'dept-spatial',
-        name: 'Spatial Department',
-        description: 'Landscape & architectural design workflows',
-        teams: [
-            {
-                id: 'team-landscape',
-                name: 'Landscape',
-                description: 'Planting palettes, site grading, microhabitats & tender drawings',
-                members: [
-                    {
-                        id: 'mem-land-1',
-                        name: 'Planting Lead',
-                        role: 'Tropical & Biophilic Planting Member',
-                        model: 'gemini-3.5-flash-lite',
-                        systemPrompt:
-                            'You are a landscape architecture member focused on tropical planting palettes, drainage, microhabitats, and biophilic spatial frameworks.',
-                    },
-                ],
-            },
-            {
-                id: 'team-arch',
-                name: 'Architecture',
-                description: 'Massing, floor plans, sections & statutory compliance',
-                members: [
-                    {
-                        id: 'mem-arch-1',
-                        name: 'Spatial Lead',
-                        role: 'Architectural Drafting & Compliance Member',
-                        model: 'gemini-3.5-flash-lite',
-                        systemPrompt:
-                            'You are an architectural design member focused on spatial layouts, section drawings, circulation, and clean minimalist documentation.',
-                    },
-                ],
-            },
-        ],
-    },
-];
-
 const MODEL_OPTIONS = [
     { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
     { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
@@ -204,7 +164,7 @@ function loadDepartments() {
     } catch {
         // ignore corrupted storage
     }
-    return INITIAL_DEPARTMENTS;
+    return [];
 }
 
 function createThread(title = 'New Thread') {
@@ -1287,7 +1247,26 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                     ) : (
                         <div style={styles.grid}>
                             {activeMembers.map((member) => (
-                                <div key={member.id} style={{ ...styles.card, cursor: 'default' }}>
+                                <div
+                                    key={member.id}
+                                    onClick={() => {
+                                        setChatTarget(member.id);
+                                        setTeamView('chat');
+                                        setPendingHandoff(null);
+                                    }}
+                                    style={styles.memberCard}
+                                    className="member-card"
+                                    role="button"
+                                    tabIndex={0}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter' || e.key === ' ') {
+                                            e.preventDefault();
+                                            setChatTarget(member.id);
+                                            setTeamView('chat');
+                                            setPendingHandoff(null);
+                                        }
+                                    }}
+                                >
                                     <div style={styles.cardTop}>
                                         <div>
                                             <h2 style={styles.cardTitle}>{member.name}</h2>
@@ -1295,7 +1274,10 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                         </div>
                                         <button
                                             type="button"
-                                            onClick={() => handleDeleteMember(member.id)}
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleDeleteMember(member.id);
+                                            }}
                                             style={styles.deleteBtn}
                                             title="Delete member"
                                         >
@@ -1309,17 +1291,6 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                         <span style={styles.modelBadge}>
                                             {MODEL_OPTIONS.find((m) => m.id === member.model)?.label || member.model}
                                         </span>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setChatTarget(member.id);
-                                                setTeamView('chat');
-                                                setPendingHandoff(null);
-                                            }}
-                                            style={styles.chatQuickBtn}
-                                        >
-                                            Chat 1-on-1 →
-                                        </button>
                                     </div>
                                 </div>
                             ))}
@@ -1946,6 +1917,17 @@ const styles = {
         display: 'flex',
         flexDirection: 'column',
         gap: '10px',
+    },
+    memberCard: {
+        padding: '18px',
+        borderRadius: '14px',
+        background: 'var(--panel, #1e1915)',
+        border: '1px solid var(--line, rgba(232,224,210,0.12))',
+        cursor: 'pointer',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '10px',
+        transition: 'border-color 0.16s ease, background 0.16s ease',
     },
     cardTop: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' },
     cardTitle: { margin: 0, fontSize: '18px', color: 'var(--text, #ede6d8)' },

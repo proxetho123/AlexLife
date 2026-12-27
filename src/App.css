@@ -729,6 +729,13 @@ select {
   display: none;
 }
 
+.member-card:hover,
+.member-card:focus-visible {
+  border-color: rgba(201, 122, 64, 0.55);
+  background: #211a16;
+  outline: none;
+}
+
 @media (max-width: 760px) {
   .app-shell {
     display: block;
