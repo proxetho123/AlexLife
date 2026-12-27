@@ -105,27 +105,34 @@ function shouldSearch(text, prevUserText = '') {
   return false;
 }
 
-async function planSearchQueries(chatMessages) {
+async function planSearch(chatMessages, searchModeOverride = 'auto') {
   const recent = chatMessages.slice(-6);
   const latestUser =
     [...chatMessages].reverse().find((m) => m.role === 'user')?.content?.trim() || '';
-  if (!latestUser) return [];
+  if (!latestUser) return { mode: 'general', queries: [] };
 
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return [latestUser];
+  if (!apiKey) {
+    return {
+      mode: searchModeOverride !== 'auto' ? searchModeOverride : 'general',
+      queries: [latestUser],
+    };
+  }
 
   const transcript = recent
-    .map((m) => `${m.role === 'assistant' ? 'Assistant' : 'User'}: ${m.content.slice(0, 600)}`)
+    .map((m) => `${m.role === 'assistant' ? 'Assistant' : 'User'}: ${m.content.slice(0, 1000)}`)
     .join('\n\n');
 
   const plannerPrompt = [
-    'You are a search query planner.',
-    'Given the conversation below, output 1 to 4 short, standalone web search queries to answer the latest user message.',
+    'You are a search router and query planner.',
+    'Decide the best search mode AND generate 1 to 8 short standalone search queries.',
+    'Modes:',
+    '- "shopping": buying products, prices, Shopee/Lazada/Amazon links, suppliers, BOM costs.',
+    '- "general": facts, guides, news, specs, software docs, research.',
     'Rules:',
-    '- If the user references earlier items (e.g. "BOM", "those items", "from above"), resolve them into specific product or topic queries.',
-    '- Include store or region keywords only if the user asked for them (e.g. "shopee sg" for Singapore shopping).',
-    '- Strip filler phrases and persona names.',
-    '- Return ONLY a valid JSON array of strings, nothing else. Example: ["query 1", "query 2"]',
+    '- Resolve references like "those items" or "BOM" from the conversation.',
+    '- If multiple items are asked for, create one query per item (up to 8).',
+    '- Return ONLY valid JSON: {"mode":"shopping","queries":["query 1","query 2"]}',
     '',
     transcript,
   ].join('\n');
@@ -141,23 +148,25 @@ async function planSearchQueries(chatMessages) {
         }),
       }
     );
-    if (!r.ok) return [latestUser];
+    if (!r.ok) throw new Error('Planner failed');
     const data = await r.json().catch(() => ({}));
     const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    const jsonMatch = rawText.match(/\[[\s\S]*\]/);
-    if (!jsonMatch) return [latestUser];
+    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error('No JSON');
 
     const parsed = JSON.parse(jsonMatch[0]);
-    if (!Array.isArray(parsed)) return [latestUser];
+    const detectedMode = parsed.mode === 'shopping' ? 'shopping' : 'general';
+    const mode = searchModeOverride !== 'auto' ? searchModeOverride : detectedMode;
+    const queries = Array.isArray(parsed.queries)
+      ? parsed.queries.map((q) => String(q).trim()).filter(Boolean).slice(0, 8)
+      : [latestUser];
 
-    const cleaned = parsed
-      .map((q) => (typeof q === 'string' ? q.trim() : ''))
-      .filter(Boolean)
-      .slice(0, 4);
-
-    return cleaned.length > 0 ? cleaned : [latestUser];
+    return { mode, queries: queries.length > 0 ? queries : [latestUser] };
   } catch {
-    return [latestUser];
+    return {
+      mode: searchModeOverride !== 'auto' ? searchModeOverride : 'general',
+      queries: [latestUser],
+    };
   }
 }
 
@@ -188,13 +197,80 @@ function filterSearchResults(results, query = '') {
     .map((r) => ({
       title: (r.title || r.url).trim(),
       url: r.url.trim(),
-      snippet: (r.snippet || '').slice(0, 500),
+      snippet: (r.snippet || '').slice(0, 1000),
     }))
     .filter((r) => {
       if (keywords.length === 0) return true;
       const haystack = `${r.title} ${r.url} ${r.snippet}`.toLowerCase();
       return keywords.some((kw) => haystack.includes(kw));
     });
+}
+
+async function searchSerperShopping(query) {
+  const apiKey = process.env.SERPER_API_KEY;
+  if (!apiKey) return [];
+
+  const isShopping = /\b(buy|price|cost|shopee|lazada|sg|shop|deal|cheap)\b/i.test(query);
+  const endpoint = isShopping
+    ? 'https://google.serper.dev/shopping'
+    : 'https://google.serper.dev/search';
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-API-KEY': apiKey,
+    },
+    body: JSON.stringify({
+      q: query,
+      gl: 'sg',
+      hl: 'en',
+      num: 5,
+    }),
+  });
+  if (!res.ok) return [];
+  const data = await res.json();
+
+  if (isShopping && Array.isArray(data.shopping)) {
+    return data.shopping
+      .filter((r) => r?.link)
+      .map((r) => ({
+        title: `${r.title}${r.price ? ` — ${r.price}` : ''}${r.source ? ` (${r.source})` : ''}`,
+        url: r.link,
+        snippet: `${r.title} | Price: ${r.price || 'N/A'} | Seller: ${r.source || 'Unknown'} | Rating: ${r.rating || 'N/A'}`.slice(0, 1000),
+      }));
+  }
+
+  return (data.organic || [])
+    .filter((r) => r?.link)
+    .map((r) => ({
+      title: r.title || r.link,
+      url: r.link,
+      snippet: (r.snippet || '').slice(0, 1000),
+    }));
+}
+
+async function searchBrave(query) {
+  const apiKey = process.env.BRAVE_API_KEY;
+  if (!apiKey) return [];
+
+  const url = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&country=SG&count=5`;
+  const res = await fetch(url, {
+    headers: {
+      Accept: 'application/json',
+      'X-Subscription-Token': apiKey,
+    },
+  });
+  if (!res.ok) return [];
+  const data = await res.json();
+
+  return (data.web?.results || [])
+    .filter((r) => r?.url)
+    .map((r) => ({
+      title: r.title || r.url,
+      url: r.url,
+      snippet: (r.description || '').slice(0, 1000),
+    }));
 }
 
 async function searchTavily(query) {
@@ -218,7 +294,7 @@ async function searchTavily(query) {
     .map((r) => ({
       title: r.title || r.url,
       url: r.url,
-      snippet: (r.content || '').slice(0, 500),
+      snippet: (r.content || '').slice(0, 1000),
     }));
 }
 
@@ -235,7 +311,7 @@ async function searchExa(query) {
     body: JSON.stringify({
       query,
       numResults: 5,
-      contents: { text: { maxCharacters: 500 } },
+      contents: { text: { maxCharacters: 1000 } },
     }),
   });
   if (!res.ok) return [];
@@ -245,7 +321,7 @@ async function searchExa(query) {
     .map((r) => ({
       title: r.title || r.url,
       url: r.url,
-      snippet: (r.text || r.highlights?.join(' ') || '').slice(0, 500),
+      snippet: (r.text || r.highlights?.join(' ') || '').slice(0, 1000),
     }));
 }
 
@@ -271,47 +347,67 @@ async function searchFirecrawl(query) {
     .map((r) => ({
       title: r.title || r.url,
       url: r.url,
-      snippet: (r.description || r.markdown || '').slice(0, 500),
+      snippet: (r.description || r.markdown || '').slice(0, 1000),
     }));
 }
 
-const SEARCH_CHAIN = [
-  { name: 'tavily', fn: searchTavily },
-  { name: 'exa', fn: searchExa },
-  { name: 'firecrawl', fn: searchFirecrawl },
-];
+const SEARCH_CHAINS = {
+  shopping: [
+    { name: 'serper-shopping', fn: searchSerperShopping },
+    { name: 'tavily', fn: searchTavily },
+    { name: 'exa', fn: searchExa },
+    { name: 'firecrawl', fn: searchFirecrawl },
+  ],
+  general: [
+    { name: 'tavily', fn: searchTavily },
+    { name: 'exa', fn: searchExa },
+    { name: 'brave', fn: searchBrave },
+    { name: 'firecrawl', fn: searchFirecrawl },
+  ],
+};
 
-async function searchWeb(queries) {
-  const list = Array.isArray(queries) ? queries : [queries];
-  const validQueries = list.filter(Boolean);
+async function runSingleQuery(query, chain) {
+  for (const provider of chain) {
+    try {
+      const rawResults = await provider.fn(query);
+      const results = filterSearchResults(rawResults, query);
+      if (results.length > 0) {
+        return { results: results.slice(0, 2), provider: provider.name };
+      }
+    } catch {
+      // fall through to next provider in this mode's chain
+    }
+  }
+  return { results: [], provider: null };
+}
+
+async function searchWeb(queries, mode = 'general') {
+  const validQueries = (Array.isArray(queries) ? queries : [queries])
+    .filter(Boolean)
+    .slice(0, 8);
   if (validQueries.length === 0) return { sources: [], searchProvider: null };
+
+  const chain = SEARCH_CHAINS[mode] || SEARCH_CHAINS.general;
+  const batchResults = await Promise.all(validQueries.map((q) => runSingleQuery(q, chain)));
 
   const allSources = [];
   const seenUrls = new Set();
-  let usedProvider = null;
+  const providersUsed = new Set();
 
-  for (const query of validQueries) {
-    for (const provider of SEARCH_CHAIN) {
-      try {
-        const rawResults = await provider.fn(query);
-        const results = filterSearchResults(rawResults, query);
-        if (results.length > 0) {
-          usedProvider = usedProvider || provider.name;
-          for (const r of results.slice(0, 2)) {
-            if (!seenUrls.has(r.url)) {
-              seenUrls.add(r.url);
-              allSources.push(r);
-            }
-          }
-          break;
-        }
-      } catch {
-        // fall through to next provider
+  for (const batch of batchResults) {
+    if (batch.provider) providersUsed.add(batch.provider);
+    for (const r of batch.results) {
+      if (!seenUrls.has(r.url)) {
+        seenUrls.add(r.url);
+        allSources.push(r);
       }
     }
   }
 
-  return { sources: allSources.slice(0, 10), searchProvider: usedProvider };
+  return {
+    sources: allSources.slice(0, 14),
+    searchProvider: [...providersUsed].join('+') || null,
+  };
 }
 
 function sendSseResponse(res, reply, model, sources, searchProvider) {
@@ -385,6 +481,7 @@ export default async function handler(req, res) {
     preferredModel,
     webSearch = true,
     forceWebSearch = false,
+    searchMode = 'auto', // 'auto' | 'shopping' | 'general'
     stream = false,
     images = [],
     creativity,
@@ -409,7 +506,7 @@ export default async function handler(req, res) {
     day: 'numeric',
   });
 
-  // Conditional live web search with Tavily -> Exa -> Firecrawl fallback
+  // Conditional live web search with mode-routed chains
   const userMsgs = chatMessages.filter((m) => m.role === 'user');
   const latestUserText = userMsgs[userMsgs.length - 1]?.content?.trim() || '';
   const prevUserText = userMsgs.length > 1 ? userMsgs[userMsgs.length - 2].content.trim() : '';
@@ -422,8 +519,8 @@ export default async function handler(req, res) {
       ? shouldSearch(latestUserText, prevUserText)
       : webSearch !== false && shouldSearch(latestUserText, prevUserText)
   ) {
-    const queries = await planSearchQueries(chatMessages);
-    const searchResult = await searchWeb(queries);
+    const { mode, queries } = await planSearch(chatMessages, searchMode);
+    const searchResult = await searchWeb(queries, mode);
     sources = searchResult.sources;
     searchProvider = searchResult.searchProvider;
   }
