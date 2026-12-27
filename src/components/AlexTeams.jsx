@@ -2834,7 +2834,7 @@ const styles = {
         width: 'auto',
         padding: '6px 11px',
         borderRadius: '999px',
-        border: '1px solid transparent', 
+        border: '1px solid rgba(201, 122, 64, 0.22)', 
         outline: 'none',
         boxShadow: 'none',
     },
