@@ -269,6 +269,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     const [memberModel, setMemberModel] = useState(MODEL_OPTIONS[0].id);
     const [memberPrompt, setMemberPrompt] = useState('');
     const [showMemberForm, setShowMemberForm] = useState(false);
+    const [editingMemberId, setEditingMemberId] = useState(null);
 
     // Chat state
     const [chatInput, setChatInput] = useState('');
@@ -614,6 +615,44 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         e.preventDefault();
         const name = memberName.trim();
         if (!name || !activeDept || !activeTeam) return;
+
+        if (editingMemberId) {
+            setDepartments((prev) =>
+                prev.map((d) =>
+                    d.id !== activeDept.id
+                        ? d
+                        : {
+                            ...d,
+                            teams: d.teams.map((t) =>
+                                t.id !== activeTeam.id
+                                    ? t
+                                    : {
+                                        ...t,
+                                        members: (t.members || []).map((m) =>
+                                            m.id === editingMemberId
+                                                ? {
+                                                    ...m,
+                                                    name,
+                                                    role: memberRole.trim() || 'AI Member',
+                                                    model: memberModel,
+                                                    systemPrompt: memberPrompt.trim(),
+                                                }
+                                                : m
+                                        ),
+                                    }
+                            ),
+                        }
+                )
+            );
+            setMemberName('');
+            setMemberRole('');
+            setMemberPrompt('');
+            setMemberModel(MODEL_OPTIONS[0].id);
+            setEditingMemberId(null);
+            setShowMemberForm(false);
+            return;
+        }
+
         const newMemberId = uid('mem');
         const nextMember = {
             id: newMemberId,
@@ -643,6 +682,7 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
         setMemberRole('');
         setMemberPrompt('');
         setMemberModel(MODEL_OPTIONS[0].id);
+        setEditingMemberId(null);
         setShowMemberForm(false);
     }
 
@@ -663,6 +703,16 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
             )
         );
         if (chatTarget === memberId) setChatTarget('team');
+    }
+
+    function handleEditMember(e, member) {
+        e.stopPropagation();
+        setEditingMemberId(member.id);
+        setMemberName(member.name || '');
+        setMemberRole(member.role || '');
+        setMemberModel(member.model || MODEL_OPTIONS[0].id);
+        setMemberPrompt(member.systemPrompt || '');
+        setShowMemberForm(true);
     }
 
     function handleGoBack() {
@@ -1052,7 +1102,18 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                             </button>
                             <button
                                 type="button"
-                                onClick={() => setShowMemberForm((v) => !v)}
+                                onClick={() => {
+                                    setShowMemberForm((v) => {
+                                        if (v) setEditingMemberId(null);
+                                        return !v;
+                                    });
+                                    if (!showMemberForm) {
+                                        setMemberName('');
+                                        setMemberRole('');
+                                        setMemberModel(MODEL_OPTIONS[0].id);
+                                        setMemberPrompt('');
+                                    }
+                                }}
                                 style={styles.primaryBtn}
                             >
                                 {showMemberForm ? 'Cancel' : '+ Add Member'}
@@ -1236,7 +1297,9 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                 onChange={(e) => setMemberPrompt(e.target.value)}
                                 style={{ ...styles.input, minHeight: '96px', resize: 'vertical' }}
                             />
-                            <button type="submit" style={styles.saveBtn}>Save Member</button>
+                            <button type="submit" style={styles.saveBtn}>
+                                {editingMemberId ? 'Save Changes' : 'Save Member'}
+                            </button>
                         </form>
                     )}
 
@@ -1291,6 +1354,15 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                         <span style={styles.modelBadge}>
                                             {MODEL_OPTIONS.find((m) => m.id === member.model)?.label || member.model}
                                         </span>
+                                        <button
+                                            type="button"
+                                            onClick={(e) => handleEditMember(e, member)}
+                                            style={styles.editMemberBtn}
+                                            title="Edit member"
+                                            aria-label={`Edit ${member.name}`}
+                                        >
+                                            Edit
+                                        </button>
                                     </div>
                                 </div>
                             ))}
@@ -1942,6 +2014,15 @@ const styles = {
         border: '1px solid rgba(201, 122, 64, 0.45)',
         background: 'rgba(201, 122, 64, 0.14)',
         color: '#f4efe6',
+    },
+    editMemberBtn: {
+        padding: '4px 10px',
+        borderRadius: '999px',
+        border: '1px solid rgba(201, 122, 64, 0.45)',
+        background: 'rgba(201, 122, 64, 0.14)',
+        color: '#f4efe6',
+        fontSize: '11px',
+        cursor: 'pointer',
     },
     chatQuickBtn: {
         padding: '4px 10px',
