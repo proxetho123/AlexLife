@@ -449,6 +449,8 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
     const activeMember = !isTeamRoom
         ? activeMembers.find((m) => m.id === chatTarget) ?? null
         : null;
+      
+        
 
     const currentChatKey = activeTeam
         ? isTeamRoom
@@ -1942,7 +1944,9 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                     >
                         <button
                             type="button"
-                            onClick={() => {
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={(e) => {
+                                e.currentTarget.blur();
                                 setChatTarget('team');
                                 setPendingHandoff(null);
                             }}
@@ -1971,7 +1975,9 @@ export default function AlexTeams({ sidebarOpen = true, onOpenSidebar }) {
                                         <button
                                             key={member.id}
                                             type="button"
-                                            onClick={() => {
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            onClick={(e) => {
+                                                e.currentTarget.blur();
                                                 setChatTarget(member.id);
                                                 setPendingHandoff(null);
                                             }}
@@ -2510,6 +2516,7 @@ const styles = {
         cursor: 'pointer',
         marginRight: '4px',
         flexShrink: 0,
+        outline: 'none',
     },
     backBtn: {
         height: '40px',
@@ -2522,6 +2529,7 @@ const styles = {
         fontWeight: 600,
         cursor: 'pointer',
         whiteSpace: 'nowrap',
+        outline: 'none',
     },
     secondaryBtn: {
         height: '40px',
@@ -2534,6 +2542,7 @@ const styles = {
         fontSize: '13px',
         cursor: 'pointer',
         whiteSpace: 'nowrap',
+        outline: 'none',
     },
     crumbBtn: {
         background: 'none',
@@ -2546,6 +2555,7 @@ const styles = {
         cursor: 'pointer',
         whiteSpace: 'nowrap',
         flexShrink: 0,
+        outline: 'none',
     },
     crumbSep: { color: 'var(--muted, #8c8070)', fontSize: '11px', flexShrink: 0 },
     title: { margin: 0, fontSize: '32px', lineHeight: 1.15, letterSpacing: '-0.02em', color: 'var(--text, #ede6d8)' },
@@ -2562,6 +2572,7 @@ const styles = {
         fontSize: '13px',
         cursor: 'pointer',
         whiteSpace: 'nowrap',
+        outline: 'none',
     },
     formCard: {
         display: 'flex',
@@ -2640,6 +2651,7 @@ const styles = {
         fontWeight: 700,
         fontSize: '13px',
         cursor: 'pointer',
+        outline: 'none',
     },
     grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '14px' },
     card: {
@@ -2662,6 +2674,7 @@ const styles = {
         flexDirection: 'column',
         gap: '10px',
         transition: 'border-color 0.16s ease, background 0.16s ease',
+        outline: 'none',
     },
     cardTop: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' },
     cardTitle: { margin: 0, fontSize: '18px', color: 'var(--text, #ede6d8)' },
@@ -2711,6 +2724,7 @@ const styles = {
         color: '#f4efe6',
         fontSize: '11px',
         cursor: 'pointer',
+        outline: 'none',
     },
     chatQuickBtn: {
         padding: '4px 10px',
@@ -2721,8 +2735,9 @@ const styles = {
         fontSize: '11px',
         fontWeight: 600,
         cursor: 'pointer',
+        outline: 'none',
     },
-    deleteBtn: { background: 'transparent', border: 'none', color: 'var(--muted, #8c8070)', fontSize: '18px', lineHeight: 1, cursor: 'pointer', padding: '0 4px' },
+    deleteBtn: { background: 'transparent', border: 'none', color: 'var(--muted, #8c8070)', fontSize: '18px', lineHeight: 1, cursor: 'pointer', padding: '0 4px', outline: 'none' },
     emptyCard: {
         padding: '28px',
         borderRadius: '14px',
@@ -2775,11 +2790,14 @@ const styles = {
         textAlign: 'left',
         padding: '10px 12px',
         borderRadius: '10px',
-        border: '1px solid rgba(201, 122, 64, 0.35)',
-        background: 'rgba(201, 122, 64, 0.08)',
-        color: '#f4efe6',
+        border: '1px solid rgba(232, 224, 210, 0.10)',
+        background: 'transparent',
+        color: '#c7bcab',
         cursor: 'pointer',
         flexShrink: 0,
+        outline: 'none',
+        boxShadow: 'none',
+        transition: 'border-color 0.16s ease, background 0.16s ease, color 0.16s ease',
     },
     rosterLabel: {
         fontSize: '10px',
@@ -2810,14 +2828,24 @@ const styles = {
         color: '#c7bcab',
         cursor: 'pointer',
         flexShrink: 0,
+        outline: 'none',
+        boxShadow: 'none',
+        transition: 'border-color 0.16s ease, background 0.16s ease, color 0.16s ease',
     },
     rosterChipMobile: {
         width: 'auto',
         padding: '6px 11px',
         borderRadius: '999px',
         border: '1px solid rgba(232, 224, 210, 0.14)',
+        outline: 'none',
+        boxShadow: 'none',
     },
-    rosterItemActive: { borderColor: 'rgba(201, 122, 64, 0.55)', background: 'rgba(201, 122, 64, 0.2)', color: '#f4efe6' },
+    rosterItemActive: {
+        borderColor: 'rgba(201, 122, 64, 0.65)',
+        background: 'rgba(201, 122, 64, 0.22)',
+        color: '#f4efe6',
+        boxShadow: 'inset 0 0 0 1px rgba(201, 122, 64, 0.25)',
+    },
     rosterName: { fontSize: '13px', fontWeight: 700, whiteSpace: 'nowrap' },
     rosterSub: { fontSize: '11px', color: 'var(--muted, #a39787)', marginTop: '2px', whiteSpace: 'nowrap' },
     rosterEmpty: { fontSize: '12px', color: 'var(--muted, #8c8070)', padding: '8px', whiteSpace: 'nowrap' },
@@ -2853,6 +2881,7 @@ const styles = {
         color: 'var(--muted, #a39787)',
         fontSize: '11px',
         cursor: 'pointer',
+        outline: 'none',
     },
     historyToggleBtn: {
         height: '30px',
@@ -2864,6 +2893,7 @@ const styles = {
         fontSize: '12px',
         fontWeight: 600,
         cursor: 'pointer',
+        outline: 'none',
     },
     historyToggleActive: { borderColor: 'rgba(201, 122, 64, 0.55)', background: 'rgba(201, 122, 64, 0.18)', color: '#f4efe6' },
     newThreadBtn: {
@@ -2876,6 +2906,7 @@ const styles = {
         fontSize: '12px',
         fontWeight: 600,
         cursor: 'pointer',
+        outline: 'none',
     },
     chatBody: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'row', overflow: 'hidden' },
     historyDrawer: {
@@ -2911,7 +2942,7 @@ const styles = {
     historyTitle: { fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '1.2px', color: 'var(--muted, #a39787)' },
     threadList: { flex: 1, overflowY: 'auto', padding: '8px', display: 'flex', flexDirection: 'column', gap: '4px' },
     threadListMobile: { overflowY: 'auto', padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px' },
-    threadItem: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', padding: '8px 10px', borderRadius: '9px', cursor: 'pointer', color: '#c7bcab' },
+    threadItem: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', padding: '8px 10px', borderRadius: '9px', cursor: 'pointer', color: '#c7bcab', outline: 'none' },
     threadChipMobile: {
         display: 'flex',
         alignItems: 'center',
@@ -2923,12 +2954,13 @@ const styles = {
         background: '#1e1915',
         cursor: 'pointer',
         color: '#c7bcab',
+        outline: 'none',
     },
     threadItemActive: { background: 'rgba(201, 122, 64, 0.18)', color: '#f4efe6' },
     threadMain: { minWidth: 0, flex: 1 },
     threadTitle: { fontSize: '12px', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
     threadMeta: { fontSize: '10px', color: 'var(--muted, #8c8070)', marginTop: '2px' },
-    threadDeleteBtn: { background: 'transparent', border: 'none', color: 'var(--muted, #8c8070)', fontSize: '16px', lineHeight: 1, cursor: 'pointer', padding: '0 4px' },
+    threadDeleteBtn: { background: 'transparent', border: 'none', color: 'var(--muted, #8c8070)', fontSize: '16px', lineHeight: 1, cursor: 'pointer', padding: '0 4px', outline: 'none' },
     messages: {
         flex: 1,
         minWidth: 0,
@@ -3020,6 +3052,7 @@ const styles = {
         flexShrink: 0,
         display: 'grid',
         placeItems: 'center',
+        outline: 'none',
     },
     messageActions: {
         display: 'flex',
@@ -3037,6 +3070,7 @@ const styles = {
         color: 'var(--text, #ede6d8)',
         fontSize: '11px',
         cursor: 'pointer',
+        outline: 'none',
     },
     chatInput: {
         flex: 1,
@@ -3050,3 +3084,4 @@ const styles = {
         outline: 'none',
     },
 };
+

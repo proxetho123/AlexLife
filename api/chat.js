@@ -105,32 +105,55 @@ function shouldSearch(text, prevUserText = '') {
   return false;
 }
 
-function buildSearchQuery(chatMessages) {
-  const userMessages = chatMessages
-    .filter((m) => m.role === 'user')
-    .map((m) => m.content.trim())
-    .filter(Boolean);
+function buildSearchQueries(chatMessages) {
+  const userMsgs = chatMessages.filter((m) => m.role === 'user');
+  const latest = userMsgs[userMsgs.length - 1]?.content?.trim() || '';
 
-  if (userMessages.length === 0) return '';
-  const latest = userMessages[userMessages.length - 1];
-  const prev = userMessages.length > 1 ? userMessages[userMessages.length - 2] : '';
-
-  const raw = latest.split(/\s+/).length <= 5 && prev ? `${prev} ${latest}` : latest;
-  const cleaned = raw
-    .replace(/\b(marginops|botanispec|shopeeseo|bom|with link(s)?|and price(s)?|can you give me( the)?)\b/gi, ' ')
+  const cleanedLatest = latest
+    .replace(
+      /\b(marginops|botanispec|botaniispec|shopeeseo|careguide|studiolead|bom|with link(s)?|and price(s)?|where to buy|can you give me( the)?|thing(s)?|from)\b/gi,
+      ' '
+    )
+    .replace(/[?!.,]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
-  if (/\b(shopee|shoppee|lazada|buy|price)\b/i.test(cleaned) && !/shopee\.sg/i.test(cleaned)) {
-    return `${cleaned} site:shopee.sg`.trim();
+  // If the user asks for BOM links/prices, pull real item names from recent conversation history
+  const isBomRequest = /\b(bom|materials|supplies|items|ingredients)\b/i.test(latest);
+  if (isBomRequest) {
+    const recentText = chatMessages
+      .slice(-6)
+      .map((m) => m.content || '')
+      .join(' ');
+
+    const knownItems = [
+      { match: /glass jar|cork lid|vessel/i, query: '15cm glass terrarium jar cork lid site:shopee.sg' },
+      { match: /lava rock|drainage/i, query: 'volcanic lava rock terrarium drainage site:shopee.sg' },
+      { match: /cushion moss|pillow moss|moss/i, query: 'live cushion moss terrarium site:shopee.sg' },
+      { match: /fittonia|nerve plant/i, query: 'fittonia nerve plant live terrarium site:shopee.sg' },
+      { match: /charcoal|activated carbon/i, query: 'horticultural charcoal terrarium site:shopee.sg' },
+      { match: /substrate|soil/i, query: 'terrarium substrate mix site:shopee.sg' },
+    ];
+
+    const matched = knownItems
+      .filter((item) => item.match.test(recentText))
+      .map((item) => item.query);
+
+    if (matched.length > 0) return matched.slice(0, 4);
   }
-  return cleaned;
+
+  if (/\b(shopee|shoppee|lazada|buy|price|link)\b/i.test(latest) && !/shopee\.sg/i.test(cleanedLatest)) {
+    return [`${cleanedLatest} site:shopee.sg`.trim()];
+  }
+  return cleanedLatest ? [cleanedLatest] : [];
 }
 
 const BLOCKED_HOSTS = ['marginops.com', 'linkedin.com', 'sec.gov', 'facebook.com', 'instagram.com'];
+const BAD_URL_PATTERNS = /help\.shopee\.|\/article|\/blog|what-to-buy|marginops\.com|linkedin\.com|sec\.gov/i;
 
 function isAllowedSourceUrl(url) {
   if (!url || !/^https?:\/\//i.test(url)) return false;
+  if (BAD_URL_PATTERNS.test(url)) return false;
   try {
     const host = new URL(url).hostname.replace(/^www\./, '').toLowerCase();
     return !BLOCKED_HOSTS.some((blocked) => host === blocked || host.endsWith(`.${blocked}`));
@@ -244,22 +267,37 @@ const SEARCH_CHAIN = [
   { name: 'firecrawl', fn: searchFirecrawl },
 ];
 
-async function searchWeb(query) {
-  if (!query) return { sources: [], searchProvider: null };
+async function searchWeb(queries) {
+  const list = Array.isArray(queries) ? queries : [queries];
+  const validQueries = list.filter(Boolean);
+  if (validQueries.length === 0) return { sources: [], searchProvider: null };
 
-  for (const provider of SEARCH_CHAIN) {
-    try {
-      const rawResults = await provider.fn(query);
-      const results = filterSearchResults(rawResults, query);
-      if (results.length > 0) {
-        return { sources: results, searchProvider: provider.name };
+  const allSources = [];
+  const seenUrls = new Set();
+  let usedProvider = null;
+
+  for (const query of validQueries) {
+    for (const provider of SEARCH_CHAIN) {
+      try {
+        const rawResults = await provider.fn(query);
+        const results = filterSearchResults(rawResults, query);
+        if (results.length > 0) {
+          usedProvider = usedProvider || provider.name;
+          for (const r of results) {
+            if (!seenUrls.has(r.url)) {
+              seenUrls.add(r.url);
+              allSources.push(r);
+            }
+          }
+          break; // stop fallback chain for this query once a provider works
+        }
+      } catch {
+        // fall through to next provider
       }
-    } catch {
-      // fall through to next provider
     }
   }
 
-  return { sources: [], searchProvider: null };
+  return { sources: allSources.slice(0, 8), searchProvider: usedProvider };
 }
 
 function sendSseResponse(res, reply, model, sources, searchProvider) {
@@ -370,8 +408,8 @@ export default async function handler(req, res) {
       ? shouldSearch(latestUserText, prevUserText)
       : webSearch !== false && shouldSearch(latestUserText, prevUserText)
   ) {
-    const query = buildSearchQuery(chatMessages);
-    const searchResult = await searchWeb(query);
+    const queries = buildSearchQueries(chatMessages);
+    const searchResult = await searchWeb(queries);
     sources = searchResult.sources;
     searchProvider = searchResult.searchProvider;
   }
@@ -384,8 +422,9 @@ export default async function handler(req, res) {
         'Rules:',
         '1. Answer directly with real facts, prices, and clickable markdown links `[Title](URL)` copied VERBATIM from the URLs below.',
         '2. NEVER invent, shorten, or make up example URLs (like "Shopee Product Example"). Only output URLs that appear verbatim below.',
-        '3. This overrides any earlier persona rule or message saying you cannot browse the live web or provide external links. Even if the user asks for something outside your studio specialty, briefly share the relevant links from the search results below instead of refusing.',
-        '4. Even at Creativity 0 (strict facts), treat these search results as verified facts. Do NOT write [1], [2] bracket citations.',
+        '3. NEVER claim details are in an "internal B2B vendor database" or refuse to share links from the search results below.',
+        '4. This overrides any earlier persona rule or message saying you cannot browse the live web or provide external links. Even if the user asks for something outside your studio specialty, briefly share the relevant links from the search results below instead of refusing.',
+        '5. Even at Creativity 0 (strict facts), treat these search results as verified facts. Do NOT write [1], [2] bracket citations.',
         '',
         ...sources.map(
           (s) => `TITLE: ${s.title}\nURL: ${s.url}\nSNIPPET: ${s.snippet || ''}`
