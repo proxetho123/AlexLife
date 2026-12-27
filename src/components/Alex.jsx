@@ -57,35 +57,50 @@ function loadLocalChats() {
 }
 
 function renderInline(text) {
-  // Splits out **bold**, __underline__, *italic*, and `code`
-  const tokens = text.split(/(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*\n]+\*)/g);
-  return tokens.map((part, i) => {
-    if (part.startsWith('**') && part.endsWith('**')) {
-      return <strong key={i} style={{ fontWeight: 700, color: '#f4efe6' }}>{part.slice(2, -2)}</strong>;
-    }
-    if (part.startsWith('__') && part.endsWith('__')) {
-      return <u key={i}>{part.slice(2, -2)}</u>;
-    }
-    if (part.startsWith('`') && part.endsWith('`')) {
-      return (
-        <code
-          key={i}
-          style={{
-            background: 'rgba(232, 224, 210, 0.08)',
-            padding: '1px 5px',
-            borderRadius: '4px',
-            fontSize: '0.92em',
-          }}
-        >
-          {part.slice(1, -1)}
+  const pattern = /\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)|`([^`\n]+)`|\*\*([^*]+)\*\*|\*([^*\n]+)\*|(https?:\/\/[^\s]+)/gi;
+  const nodes = [];
+  let lastIndex = 0;
+  let match;
+
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIndex) nodes.push(text.slice(lastIndex, match.index));
+
+    if (match[1] && match[2]) {
+      nodes.push(
+        <a key={`link-${match.index}`} href={match[2]} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-warm, #c97a40)', textDecoration: 'underline', textUnderlineOffset: '2px' }}>
+          {match[1]}
+        </a>
+      );
+    } else if (match[3]) {
+      nodes.push(
+        <code key={`code-${match.index}`} style={{ background: 'rgba(232, 224, 210, 0.08)', padding: '1px 5px', borderRadius: '4px', fontSize: '0.92em' }}>
+          {match[3]}
         </code>
       );
+    } else if (match[4]) {
+      nodes.push(<strong key={`bold-${match.index}`} style={{ fontWeight: 700, color: '#f4efe6' }}>{match[4]}</strong>);
+    } else if (match[5]) {
+      nodes.push(<em key={`italic-${match.index}`}>{match[5]}</em>);
+    } else if (match[6]) {
+      let url = match[6];
+      let trailing = '';
+      while (/[.,;!?)\]}]+$/.test(url)) {
+        trailing = url.slice(-1) + trailing;
+        url = url.slice(0, -1);
+      }
+      nodes.push(
+        <a key={`url-${match.index}`} href={url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-warm, #c97a40)', textDecoration: 'underline', textUnderlineOffset: '2px' }}>
+          {url}
+        </a>
+      );
+      if (trailing) nodes.push(trailing);
     }
-    if (part.startsWith('*') && part.endsWith('*')) {
-      return <em key={i}>{part.slice(1, -1)}</em>;
-    }
-    return part;
-  });
+
+    lastIndex = pattern.lastIndex;
+  }
+
+  if (lastIndex < text.length) nodes.push(text.slice(lastIndex));
+  return nodes;
 }
 
 function FormattedMessage({ content }) {
