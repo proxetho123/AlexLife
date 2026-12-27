@@ -81,7 +81,7 @@ function sanitizeMessages(rawMessages) {
     }));
 }
 
-function shouldSearch(text) {
+function shouldSearch(text, prevUserText = '') {
   if (!text) return false;
   const q = text.toLowerCase().trim();
 
@@ -92,11 +92,34 @@ function shouldSearch(text) {
     return false;
   }
 
-  if (q.length < 12 && !/(\?|https?:\/\/|\bsearch\b|\bfind\b|\blook ?up\b)/.test(q)) {
-    return false;
+  const searchIntentRegex =
+    /\bhttps?:\/\/|\bsearch\b|\blook ?up\b|\bfind\b|\bsources?\b|\blinks?\b|\burls?\b|\blatest\b|\btoday\b|\b2026\b|\bnews\b|\bprices?\b|\bcosts?\b|\bdeals?\b|\breviews?\b|\bweather\b|\bwhere to buy\b|\bshopee\b|\bshoppee\b|\blazada\b|\bamazon\b/;
+
+  if (searchIntentRegex.test(q)) return true;
+
+  // Short follow-ups like "with link", "in shopee", "on lazada", "sg"
+  if (q.length < 25 && prevUserText && searchIntentRegex.test(prevUserText.toLowerCase())) {
+    return true;
   }
 
-  return /\bhttps?:\/\/|\bsearch\b|\blook ?up\b|\bfind\b|\bsources?\b|\blinks?\b|\burls?\b|\blatest\b|\btoday\b|\b2026\b|\bnews\b|\bprices?\b|\bcosts?\b|\bdeals?\b|\breviews?\b|\bweather\b|\bwhere to buy\b/.test(q);
+  return false;
+}
+
+function buildSearchQuery(chatMessages) {
+  const userMessages = chatMessages
+    .filter((m) => m.role === 'user')
+    .map((m) => m.content.trim())
+    .filter(Boolean);
+
+  if (userMessages.length === 0) return '';
+  const latest = userMessages[userMessages.length - 1];
+  const prev = userMessages.length > 1 ? userMessages[userMessages.length - 2] : '';
+
+  // Combine short follow-ups (e.g. "in shopee", "with link") with the previous user topic
+  if (latest.split(/\s+/).length <= 5 && prev) {
+    return `${prev} ${latest}`.replace(/\s+/g, ' ').trim();
+  }
+  return latest;
 }
 
 async function searchTavily(query) {
@@ -116,10 +139,10 @@ async function searchTavily(query) {
   if (!res.ok) return [];
   const data = await res.json();
   return (data.results || [])
-    .filter((r) => r?.url)
+    .filter((r) => r?.url && /^https?:\/\//i.test(r.url))
     .map((r) => ({
-      title: r.title || r.url,
-      url: r.url,
+      title: (r.title || r.url).trim(),
+      url: r.url.trim(),
       snippet: (r.content || '').slice(0, 500),
     }));
 }
@@ -143,10 +166,10 @@ async function searchExa(query) {
   if (!res.ok) return [];
   const data = await res.json();
   return (data.results || [])
-    .filter((r) => r?.url)
+    .filter((r) => r?.url && /^https?:\/\//i.test(r.url))
     .map((r) => ({
-      title: r.title || r.url,
-      url: r.url,
+      title: (r.title || r.url).trim(),
+      url: r.url.trim(),
       snippet: (r.text || r.highlights?.join(' ') || '').slice(0, 500),
     }));
 }
@@ -169,10 +192,10 @@ async function searchFirecrawl(query) {
   if (!res.ok) return [];
   const data = await res.json();
   return (data.data || [])
-    .filter((r) => r?.url)
+    .filter((r) => r?.url && /^https?:\/\//i.test(r.url))
     .map((r) => ({
-      title: r.title || r.url,
-      url: r.url,
+      title: (r.title || r.url).trim(),
+      url: r.url.trim(),
       snippet: (r.description || r.markdown || '').slice(0, 500),
     }));
 }
@@ -296,18 +319,20 @@ export default async function handler(req, res) {
   });
 
   // Conditional live web search with Tavily -> Exa -> Firecrawl fallback
-  const lastUserMsg =
-    [...chatMessages].reverse().find((m) => m.role === 'user')?.content || '';
+  const userMsgs = chatMessages.filter((m) => m.role === 'user');
+  const latestUserText = userMsgs[userMsgs.length - 1]?.content?.trim() || '';
+  const prevUserText = userMsgs.length > 1 ? userMsgs[userMsgs.length - 2].content.trim() : '';
+
   let sources = [];
   let searchProvider = null;
 
-  const latestUserText = lastUserMsg.trim();
   if (
     forceWebSearch
-      ? shouldSearch(latestUserText)
-      : webSearch !== false && shouldSearch(latestUserText)
+      ? shouldSearch(latestUserText, prevUserText)
+      : webSearch !== false && shouldSearch(latestUserText, prevUserText)
   ) {
-    const searchResult = await searchWeb(latestUserText);
+    const query = buildSearchQuery(chatMessages);
+    const searchResult = await searchWeb(query);
     sources = searchResult.sources;
     searchProvider = searchResult.searchProvider;
   }
@@ -315,10 +340,18 @@ export default async function handler(req, res) {
   // Global rule applied to ALL members (existing and newly created)
   const searchContext =
     sources.length > 0
-      ? 'IMPORTANT — Live web search results are provided below. You DO have access to these sources. Use them to answer with real prices and clickable markdown links [Title](URL). This overrides any earlier persona rule or message saying you cannot browse the live web or provide external links. Even at Creativity 0 (strict facts), treat these search results as verified facts. Do NOT write [1], [2] bracket citations.\n\n' +
-      sources
-        .map((s) => `[${s.title}](${s.url})\n${s.snippet || ''}`)
-        .join('\n\n')
+      ? [
+        'IMPORTANT — Live web search results are provided below. You DO have access to these sources.',
+        'Rules:',
+        '1. Answer directly with real facts, prices, and clickable markdown links `[Title](URL)` copied VERBATIM from the URLs below.',
+        '2. NEVER invent, shorten, or make up example URLs (like "Shopee Product Example"). Only output URLs that appear verbatim below.',
+        '3. This overrides any earlier persona rule or message saying you cannot browse the live web or provide external links. Even if the user asks for something outside your studio specialty, briefly share the relevant links from the search results below instead of refusing.',
+        '4. Even at Creativity 0 (strict facts), treat these search results as verified facts. Do NOT write [1], [2] bracket citations.',
+        '',
+        ...sources.map(
+          (s) => `TITLE: ${s.title}\nURL: ${s.url}\nSNIPPET: ${s.snippet || ''}`
+        ),
+      ].join('\n\n')
       : 'No live web search results were fetched for this turn. If the user asks for live prices or external purchase links, state briefly that no live search results were returned for this message.';
 
   const orderedModels = getOrderedModels(preferredModel);
@@ -341,6 +374,7 @@ export default async function handler(req, res) {
       getCreativityInstruction(creativity),
       `Today's date is ${today}.`,
       `You are currently powered by ${m.label} (${m.model}). If asked what model you are, answer accurately with ${m.label} and never claim to be Claude, GPT, or an auto-switching system.`,
+      `Be direct, practical, and clear. Never refuse a user's explicit request for a link or web info just because it is slightly outside your role.`,
       `Stay strictly in your single speaker voice and never write [Name]: tags or lines for other people.`,
       searchContext,
     ]
